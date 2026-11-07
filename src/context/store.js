@@ -238,6 +238,24 @@ export function createContextStore(options) {
       if (query) { conditions.push('instr(lower(r.content),lower(?))>0'); params.push(query); }
       return latestRecords(db, 'memory', scopeId, { ...v.timeFilter(data), conditions: conditions.join(' AND '), params, limit: v.limit(data.limit) });
     },
+    /** Latest current revisions for backup, with a stable keyset cursor and no interactive-list cap. */
+    listMemoriesForExport(input) {
+      const data = v.objectInput(input, ['scopeId', 'afterRecordedAt', 'afterId', 'limit']);
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      if ((data.afterRecordedAt === undefined) !== (data.afterId === undefined)) fail('INVALID_INPUT', 'afterId');
+      const conditions = [];
+      const params = [];
+      if (data.afterRecordedAt !== undefined) {
+        conditions.push('(r.recorded_at>? OR (r.recorded_at=? AND r.id>?))');
+        params.push(v.timestamp(data.afterRecordedAt, 'afterRecordedAt'), data.afterRecordedAt, v.identifier(data.afterId, 'afterId'));
+      }
+      return latestRecords(db, 'memory', scopeId, {
+        conditions: conditions.length ? conditions[0] : '1',
+        params,
+        limit: v.limit(data.limit, 500, 500),
+        order: 'r.recorded_at, r.id',
+      });
+    },
     listRetrievalMemories(input) {
       const data = v.objectInput(input, ['scopeId', 'knownAt', 'validAt', 'limit']);
       const scopeId = v.identifier(data.scopeId, 'scopeId');

@@ -12,7 +12,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ContextWorkbench } from '../src-client/ContextWorkbench.tsx'
 import { ContextMemoryPane } from '../src-client/ContextMemoryPane.tsx'
 import { MemoryView } from '../src-client/MemoryView.tsx'
-import { ConfigCard } from '../src-client/ConfigCard.tsx'
+import { ConfigCard, revealActiveSettingsNav } from '../src-client/ConfigCard.tsx'
+import { MemoryPortabilityPanel } from '../src-client/MemoryPortabilityPanel.tsx'
+import { MemoryRetrievalSettings } from '../src-client/MemoryRetrievalSettings.tsx'
 import { ContextKnowledge } from '../src-client/ContextKnowledge.tsx'
 import { ContextSettingsSection } from '../src-client/ContextSettingsSection.tsx'
 import { ContextModal } from '../src-client/ContextModal.tsx'
@@ -227,6 +229,51 @@ const button = (rootNode: ParentNode, label: string) =>
   [...rootNode.querySelectorAll('button')].find(
     item => item.textContent === label,
   ) as HTMLButtonElement
+
+async function flushClientEffects() {
+  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
+function mutableConfigScope(initial: Record<string, unknown> = {}) {
+  const listeners = new Set<() => void>()
+  let snapshot = {
+    status: 'ready',
+    value: { ...initial },
+    base: {},
+    user: {},
+    revision: 1,
+    writable: true,
+    mode: 'host',
+  }
+  return {
+    subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
+    getSnapshot: () => snapshot,
+    mutate: vi.fn(async (ops: any[], expectedRevision: number) => {
+      if (expectedRevision !== snapshot.revision) return false
+      const value = { ...snapshot.value } as Record<string, unknown>
+      for (const operation of ops) {
+        const key = operation.path[0]
+        if (operation.op === 'unset') delete value[key]
+        else value[key] = operation.value
+      }
+      snapshot = { ...snapshot, value, revision: snapshot.revision + 1 }
+      for (const listener of listeners) listener()
+      return true
+    }),
+  }
+}
+
+async function chooseImportFile(host: HTMLElement, content: string, filename = 'memory.json') {
+  const input = host.querySelector('input[type="file"]') as HTMLInputElement
+  const file = new File([content], filename, { type: 'application/json' })
+  Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+  await act(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await flushClientEffects()
+  })
+}
 describe('native context surfaces', () => {
   it('workbench renders five real-data tabs and source-backed memory', async () => {
     const host = await render(
@@ -1377,7 +1424,7 @@ describe('native context surfaces', () => {
 
     expect(scope.mutate).not.toHaveBeenCalled()
     const save = [...host.querySelectorAll('button')].find(
-      x => x.textContent === '保存设置',
+      x => x.textContent === '保存自动化设置',
     )!
     await act(async () => {
       save.click()
@@ -1446,7 +1493,7 @@ describe('native context surfaces', () => {
       setValue(app, 'desktop')
     })
     await act(async () => {
-      button(host, '保存设置').click()
+      button(host, '保存自动化设置').click()
       await Promise.resolve()
     })
     expect(scope.mutate).toHaveBeenCalledWith(
@@ -2651,5 +2698,210 @@ describe('native context surfaces', () => {
       }),
     )
     expect(document.activeElement).toBe(last)
+  })
+
+  it('binds import preview to file hash, strategy and scope and names its strategy select', async () => {
+    const a = api()
+    a.metrics = vi.fn(async () => null)
+    a.importMemory = vi.fn(async input => ({
+      dryRun: input.dryRun === true,
+      total: 1,
+      actions: [{ index: 0, action: 'save', content: 'synthetic memory' }],
+      errors: [],
+      counts: { save: 1, reinforce: 0, revise: 0, skip: 0, error: 0 },
+    }))
+    const host = await render(<MemoryPortabilityPanel api={a} scopeId="p" />)
+    const strategy = host.querySelector('[data-memory-portability-panel] select') as HTMLSelectElement
+    expect(document.querySelector('label[for="' + strategy.id + '"]')?.textContent).toBe('重复内容处理策略')
+
+    const preview = async () => {
+      await act(async () => {
+        button(host, '先预览，不写库').click()
+        await flushClientEffects()
+      })
+      expect(button(host, '按预览导入').disabled).toBe(false)
+    }
+    await chooseImportFile(host, JSON.stringify([{ content: 'one', kind: 'fact' }]))
+    await preview()
+
+    await act(async () => {
+      setValue(strategy, 'revise')
+      await flushClientEffects()
+    })
+    expect(button(host, '按预览导入').disabled).toBe(true)
+    expect(host.textContent).not.toContain('共 1 条候选')
+
+    await preview()
+    await chooseImportFile(host, JSON.stringify([{ content: 'two', kind: 'fact' }]), 'changed.json')
+    expect(button(host, '按预览导入').disabled).toBe(true)
+
+    await preview()
+    await act(async () => {
+      root?.render(<MemoryPortabilityPanel api={a} scopeId="q" />)
+      await flushClientEffects()
+    })
+    expect(button(host, '按预览导入').disabled).toBe(true)
+    expect(button(host, '先预览，不写库').disabled).toBe(true)
+    expect(a.importMemory).toHaveBeenCalledTimes(3)
+    for (const call of (a.importMemory as ReturnType<typeof vi.fn>).mock.calls)
+      expect(call[0].dryRun).toBe(true)
+  })
+
+  it('shows metrics loading, empty, error and ready states with aggregate scope copy', async () => {
+    const a = api()
+    let resolveInitial!: (value: null) => void
+    a.metrics = vi.fn(() => new Promise<any>(resolve => { resolveInitial = resolve }))
+    const host = await render(<MemoryPortabilityPanel api={a} scopeId="p" />)
+    expect(host.textContent).toContain('正在加载指标')
+    await act(async () => {
+      resolveInitial(null)
+      await flushClientEffects()
+    })
+    expect(host.textContent).toContain('还没有检索指标')
+    expect(host.textContent).toContain('全插件所有记忆范围的聚合指标')
+
+    ;(a.metrics as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('metrics offline'))
+    await act(async () => {
+      button(host, '刷新').click()
+      await flushClientEffects()
+    })
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('metrics offline')
+
+    ;(a.metrics as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      searches: { count: 2, zeroHits: 0, zeroHitRate: 0, hits: 2, latencyMs: { p50: 2, p95: 4, max: 5 } },
+      channels: { lexical: 2 },
+      injections: { count: 1, items: 2, tokens: 100, truncated: 0, averageTokens: 100 },
+      captures: {},
+      generatedAt: 1,
+    })
+    await act(async () => {
+      button(host, '重试').click()
+      await flushClientEffects()
+    })
+    expect(host.querySelector('[data-memory-metrics]')?.textContent).toContain('最近 2 次检索')
+  })
+
+  it('saves provider and endpoint before verifying a key and makes off mode explicit', async () => {
+    const scope = mutableConfigScope({ embeddingProvider: 'local' })
+    const legacy = {
+      describeCredential: vi.fn(async () => ({ configured: false, writable: true })),
+      setCredential: vi.fn(async () => {}),
+      verifyKey: vi.fn(async () => ({ ok: true, dimensions: 384 })),
+      listModels: vi.fn(async () => ({ keyConfigured: false, models: [], auto: null, configured: null, localEmbeddingCacheDir: '/runtime-cache' })),
+    }
+    const host = await render(<ConfigCard api={legacy as any} contextApi={api()} scope={scope as any} />)
+    expect(host.querySelector('#oc-embedding-model')).toBeNull()
+    await act(async () => {
+      setValue(host.querySelector('#oc-embedding-provider')!, 'openai')
+      await flushClientEffects()
+    })
+    expect(host.querySelector('#oc-embedding-model')).not.toBeNull()
+    await act(async () => {
+      setValue(host.querySelector('#oc-embedding-base-url')!, 'https://example.invalid/v1')
+      setValue(host.querySelector('#oc-api-key')!, 'synthetic-key')
+      await flushClientEffects()
+    })
+    const verify = button(host, '先保存检索设置，再验证并保存密钥')
+    expect(verify.disabled).toBe(false)
+    await act(async () => {
+      verify.click()
+      await flushClientEffects()
+    })
+    expect(scope.mutate).toHaveBeenCalledWith(expect.arrayContaining([
+      { op: 'set', path: ['embeddingProvider'], value: 'openai' },
+      { op: 'set', path: ['embeddingBaseUrl'], value: 'https://example.invalid/v1' },
+    ]), 1)
+    expect(scope.mutate.mock.invocationCallOrder[0]).toBeLessThan(legacy.verifyKey.mock.invocationCallOrder[0])
+    expect(legacy.setCredential).toHaveBeenCalledWith('AGENTOS_CONTEXT_API_KEY', 'synthetic-key')
+
+    const offScope = mutableConfigScope({ embeddingProvider: 'off' })
+    await act(async () => {
+      root?.render(<ConfigCard api={legacy as any} contextApi={api()} scope={offScope as any} />)
+      await flushClientEffects()
+    })
+    expect(host.textContent).toContain('嵌入已关闭')
+    expect(host.textContent).toContain('BM25 与图检索仍在本地可用')
+    expect(host.querySelector('#oc-embedding-model')).toBeNull()
+  })
+
+  it('uses modelsCacheDir only as the initial fallback and honors saved Settings including unset', async () => {
+    const scope = mutableConfigScope()
+    const host = await render(<MemoryRetrievalSettings scope={scope as any} modelsCacheDir="/runtime-a" />)
+    const cache = host.querySelector('#oc-local-embedding-cache') as HTMLInputElement
+    expect(cache.value).toBe('/runtime-a')
+    await act(async () => {
+      setValue(cache, '/settings-b')
+      await flushClientEffects()
+    })
+    await act(async () => {
+      button(host, '保存检索设置').click()
+      await flushClientEffects()
+    })
+    expect(scope.mutate).toHaveBeenCalledWith(expect.arrayContaining([
+      { op: 'set', path: ['localEmbeddingCacheDir'], value: '/settings-b' },
+    ]), 1)
+    expect(cache.value).toBe('/settings-b')
+
+    await act(async () => {
+      root?.render(<MemoryRetrievalSettings scope={scope as any} modelsCacheDir="/runtime-stale" />)
+      await flushClientEffects()
+    })
+    expect(cache.value).toBe('/settings-b')
+    await act(async () => {
+      setValue(cache, '')
+      await flushClientEffects()
+    })
+    await act(async () => {
+      button(host, '保存检索设置').click()
+      await flushClientEffects()
+    })
+    expect(scope.mutate).toHaveBeenLastCalledWith(expect.arrayContaining([
+      { op: 'unset', path: ['localEmbeddingCacheDir'] },
+    ]), 2)
+    expect(cache.value).toBe('')
+  })
+
+  it('names relationship validation selects', async () => {
+    const a = api()
+    a.entities = vi.fn(async () => [
+      { id: 'e1', revision: 1, scopeId: 'p', name: 'Alpha', type: 'Project', aliases: [], recordedAt: 1 },
+      { id: 'e2', revision: 1, scopeId: 'p', name: 'Beta', type: 'Project', aliases: [], recordedAt: 1 },
+    ])
+    a.schema = vi.fn(async (): Promise<ContextSchema> => ({
+      version: 1,
+      memoryLayers: [],
+      types: [{ id: 'Project', label: '项目' }],
+      relations: [{ id: 'depends_on', label: '依赖', domain: ['Project'], range: ['Project'] }],
+    }))
+    const host = await render(<ContextWorkbench api={a} onClose={() => {}} />)
+    await act(async () => {
+      button(host, '设置').click()
+      await flushClientEffects()
+    })
+    for (const name of ['主语对象', '关系', '宾语对象'])
+      expect(host.querySelector('select[aria-label="' + name + '"]')).not.toBeNull()
+  })
+
+  it('scrolls the active host settings item into view at 390px', () => {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    const nav = document.createElement('nav')
+    const scroller = document.createElement('div')
+    scroller.style.overflowX = 'auto'
+    const active = document.createElement('button')
+    active.className = '_77Pn0W_active'
+    const card = document.createElement('section')
+    scroller.append(active)
+    nav.append(scroller)
+    dialog.append(nav, card)
+    document.body.append(dialog)
+    Object.defineProperties(scroller, {
+      clientWidth: { configurable: true, value: 390 },
+      scrollWidth: { configurable: true, value: 850 },
+    })
+    scroller.getBoundingClientRect = () => ({ left: 0, right: 390 } as DOMRect)
+    active.getBoundingClientRect = () => ({ left: 477.84375, right: 585.84375, width: 108 } as DOMRect)
+    revealActiveSettingsNav(card)
+    expect(scroller.scrollLeft).toBeCloseTo(336.84375, 3)
   })
 })

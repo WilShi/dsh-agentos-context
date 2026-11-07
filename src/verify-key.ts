@@ -1,5 +1,5 @@
 /** Authenticated RPC helpers for credential verification and model discovery. */
-import { assertTrustedGatewayBase } from './gateway-policy.js'
+import { assertTrustedGatewayBase, buildOpenAiEmbeddingEndpoint } from './gateway-policy.js'
 
 const APPLY_URL = ''
 const invalid = (): Error & { code: 'INVALID_INPUT' } => Object.assign(
@@ -41,7 +41,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function gateway(base: string, config: VerifyKeyConfig): string {
   try {
     const trusted = assertTrustedGatewayBase(base, process.env, { allowRemote: config.allowRemoteModels === true, allowLocal: true })
-    if (config.embeddingProvider === 'openai') return trusted.endsWith('/v1') ? trusted + '/embeddings' : trusted + '/v1/embeddings'
+    if (config.embeddingProvider === 'openai') return buildOpenAiEmbeddingEndpoint(trusted)
     return trusted + '/bge/embeddings'
   } catch {
     throw invalid()

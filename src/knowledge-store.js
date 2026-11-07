@@ -41,6 +41,40 @@ export function loadBetterSqlite3() {
     }
     return betterSqlite3;
 }
+export function createKnowledgeDatabase(dbPath, options = {}) {
+    if (options.forceBuiltin !== true) {
+        try {
+            const Database = loadBetterSqlite3();
+            return new Database(dbPath);
+        }
+        catch {
+            // ABI mismatch or missing native driver: use Node's built-in SQLite.
+        }
+    }
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(dbPath, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false, allowExtension: true });
+    let savepoint = 0;
+    db.pragma = (sql, options = {}) => {
+        if (sql.includes("=")) return db.exec("PRAGMA " + sql);
+        const row = db.prepare("PRAGMA " + sql).get();
+        return row && typeof row === "object" ? Object.values(row)[0] : row;
+    };
+    db.transaction = (fn) => (...args) => {
+        const nested = db.isTransaction;
+        const name = "agentos_sp_" + (++savepoint);
+        db.exec(nested ? "SAVEPOINT " + name : "BEGIN IMMEDIATE");
+        try {
+            const result = fn(...args);
+            db.exec(nested ? "RELEASE SAVEPOINT " + name : "COMMIT");
+            return result;
+        }
+        catch (error) {
+            try { db.exec(nested ? "ROLLBACK TO SAVEPOINT " + name : "ROLLBACK"); } catch {}
+            throw error;
+        }
+    };
+    return db;
+}
 export function loadSqliteVec() {
     if (sqliteVecModule === null) {
         try {
@@ -96,6 +130,7 @@ export class LibKnowledgeStore {
     closed = false;
     constructor(options) {
         this.dbPath = options?.dbPath ?? getOpenContextPath(KNOWLEDGE_DB_NAME);
+        this.forceBuiltin = options?.forceBuiltin === true;
         if (options && "provider" in options) {
             this.provider = options.provider ?? null;
             this.autoProviderDisabled = options.provider === null;
@@ -457,8 +492,7 @@ export class LibKnowledgeStore {
         if (this.db)
             return;
         ensureDirSync(dirname(this.dbPath));
-        const Database = loadBetterSqlite3();
-        const db = new Database(this.dbPath);
+        const db = createKnowledgeDatabase(this.dbPath, { forceBuiltin: this.forceBuiltin });
         try {
             const appId = Number(db.pragma("application_id", { simple: true }) ?? 0);
             const version = Number(db.pragma("user_version", { simple: true }) ?? 0);

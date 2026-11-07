@@ -151,6 +151,7 @@ export function ContextSettings({
             <div className={styles.field}>
               <label>{t('workbench.field.subject')}</label>
               <select
+                aria-label={t('workbench.field.subject')}
                 value={subject}
                 onChange={e => setSubject(e.currentTarget.value)}
               >
@@ -164,6 +165,7 @@ export function ContextSettings({
             <div className={styles.field}>
               <label>{t('workbench.field.relation')}</label>
               <select
+                aria-label={t('workbench.field.relation')}
                 value={predicate}
                 onChange={e => setPredicate(e.currentTarget.value)}
               >
@@ -177,6 +179,7 @@ export function ContextSettings({
             <div className={styles.field}>
               <label>{t('workbench.field.object')}</label>
               <select
+                aria-label={t('workbench.field.object')}
                 value={object}
                 onChange={e => setObject(e.currentTarget.value)}
               >

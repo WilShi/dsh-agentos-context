@@ -4,6 +4,7 @@ import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
 import {exportMemoriesJsonl,parseMemoryImport,planImport} from './portability.js';
+import {isLowValueMemoryText} from '../fallback-extractor.js';
 import {GLOBAL_SCOPE_ID,createEntityScope,resolveContextIdentity,resolveContextScope,scopeKind} from './scope.js';
 const KINDS=new Set(['fact','decision','preference','constraint','outcome','plan','note']);
 const TRUST_METADATA_KEYS=new Set(['actorRole','sourceActorRole','authorityKind','confirmed','epistemic','lifecycle','scopeId','sourceId','policyRevision']);
@@ -245,6 +246,7 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
     if(input.epistemic&&row.epistemic!==input.epistemic)continue;out.set(row.id,row);
    }
   }
+  if(lifecycle==='active'&&!temporal(input))for(const [id,row]of out)if(!active(row))out.delete(id);
   return [...out.values()].sort((a,b)=>(b.recordedAt??0)-(a.recordedAt??0)).slice(0,limit);
  }
  function saveMemory(input,origin={actorRole:'unknown',kind:'record'}){
@@ -293,9 +295,9 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   if(policy.paused||config.recallEnabled===false)return [];
   const threshold=typeof input.threshold==='number'&&Number.isFinite(input.threshold)?Math.max(0,Math.min(1,input.threshold)):0.3;
   const excluded=new Set(policyMatches?policy.excludedIds:[]),limit=Math.min(limitOf(input.limit),50),channels=[];
-  const usable=row=>active(row)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId);
+  const usable=row=>active(row)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
   const lexicalHits=retrievalFor(scopeId).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
-  if(lexicalHits.length)channels.push({mode:'lexical',weight:1.2,hits:lexicalHits});
+  if(lexicalHits.length)channels.push({mode:'bm25',weight:1.2,hits:lexicalHits});
   if(vectorIndex){
    const semanticLimit=Math.max(100,limit*8),queries=semanticQueries(query);
    const batches=await Promise.all(queries.map(value=>vectorIndex.search({scopeId,query:value,limit:semanticLimit,minScore:threshold},opts)));
@@ -306,6 +308,7 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
      if(row?.revision===hit.revision&&usable(row))hits.push({...row,score:hit.score});
     }
     if(hits.length)channels.push({mode:queryIndex===0?'semantic':'semantic-focus',weight:queryIndex===0?1.05:.8,hits});
+   if(typeof vectorIndex.lastError==='function'&&vectorIndex.lastError())observability?.recordVectorError?.(vectorIndex.lastError());
    }
   }
   const legacyHits=await legacyRead('search',{query,userId:scopeId,scopeId,limit,threshold},opts),legacyChannel=[];
@@ -345,15 +348,23 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  }
  async function exportMemory(input={},opts={}){
   const scopeId=scope(input),all=new Map();
-  for(const lifecycle of ['active','candidate','retired'])for(const row of store.listMemories({scopeId,lifecycle,limit:500})){
-   if(typeof store.versions==='function')for(const version of store.versions(scopeId,row.id))all.set(version.id+':'+version.revision,version);
-   else all.set(row.id+':'+row.revision,row);
+  if(typeof store.listMemoriesForExport!=='function')throw fail('STORE_UNAVAILABLE');
+  // Current-state migration: page through one latest revision per source id.
+  // Do not use listMemories(): its interactive 500-row cap silently loses backups.
+  let afterRecordedAt,afterId;
+  for(;;){
+   const page=store.listMemoriesForExport({scopeId,limit:500,...(afterRecordedAt!==undefined?{afterRecordedAt,afterId}:{})});
+   for(const row of page)all.set(row.id+':'+row.revision,row);
+   if(page.length<500)break;
+   const last=page[page.length-1];
+   if(last.recordedAt===afterRecordedAt&&last.id===afterId)throw fail('STORE_FAILURE');
+   afterRecordedAt=last.recordedAt;afterId=last.id;
   }
   if(input.includeLegacy===true)for(const raw of await legacyListPages({userId:scopeId},opts,{cap:5000})){
    if(scopeOf(raw)!==scopeId||store.getMemory(scopeId,raw.id))continue;const row=legacyMemory(raw);all.set(row.id+':'+row.revision,row);
   }
   const rows=[...all.values()],content=exportMemoriesJsonl(rows);
-  return{content,count:rows.length,filename:'agentos-memory-'+new Date().toISOString().replace(/[:.]/gu,'-')+'.jsonl'};
+  return{content,count:rows.length,revisionPolicy:'latest-only',filename:'agentos-memory-'+new Date().toISOString().replace(/[:.]/gu,'-')+'.jsonl'};
  }
  function importPlan(input){
   const scopeId=scope(input),parsed=parseMemoryImport(input.content,{maxItems:input.maxItems??5000});

@@ -9,7 +9,7 @@ const DAY=24*60*60*1000;
 function placementFor(input,trusted,config){
  if(config.memoryLayeringEnabled===false)return{layer:'semantic',expiresAt:null,importance:trusted?.importance??.7};
  const sourceType=String(input?.sourceType??'');const category=String(input?.metadata?.category??'');
- let layer=trusted?.layer;
+ let layer=trusted?.layer??input?.layer;
  if(layer===undefined){
   if(sourceType==='tool-interaction'||sourceType==='turn-summary'||sourceType==='task-outcome')layer='episodic';
   else if(sourceType==='user_input')layer='working';
@@ -17,8 +17,8 @@ function placementFor(input,trusted,config){
   else layer='semantic';
  }
  const now=Date.now(),workingHours=Number.isFinite(config.workingMemoryHours)?Math.max(1,Math.min(168,config.workingMemoryHours)):24,episodicDays=Number.isFinite(config.episodicMemoryDays)?Math.max(1,Math.min(3650,config.episodicMemoryDays)):90;
- const expiresAt=trusted?.expiresAt!==undefined?trusted.expiresAt:layer==='working'?now+workingHours*60*60*1000:layer==='episodic'?now+episodicDays*DAY:null;
- const importance=trusted?.importance!==undefined?trusted.importance:layer==='working'?.35:layer==='episodic'?.55:layer==='procedural'?.8:.7;
+ const expiresAt=trusted?.expiresAt!==undefined?trusted.expiresAt:input?.expiresAt!==undefined?input.expiresAt:layer==='working'?now+workingHours*60*60*1000:layer==='episodic'?now+episodicDays*DAY:null;
+ const importance=trusted?.importance??input?.importance??(layer==='working'?.35:layer==='episodic'?.55:layer==='procedural'?.8:.7);
  return{layer,expiresAt,importance};
 }
 function reinforcementPlacement(memory,config){
@@ -40,7 +40,7 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
   const trusted=opts?.captureOrigin;
   const origin=trusted?{actorRole:trusted.actorRole??'unknown',kind:trusted.kind??'capture',sourceActorRole:trusted.sourceActorRole??'unknown',sourceContent:trusted.sourceContent??input.content,complete:trusted.complete!==false,...(typeof trusted.lineageId==='string'?{lineageId:trusted.lineageId}:{})}:{actorRole:'tool',kind:input.sourceType??'tool-record',complete:true};
   const category=input.metadata?.category;
-  const key=trusted?.lineageId?'capture:'+createHash('sha256').update(scopeOf(input)+'|'+trusted.lineageId+'|'+input.content).digest('hex'):undefined;
+  const key=input.idempotencyKey??(trusted?.lineageId?'capture:'+createHash('sha256').update(scopeOf(input)+'|'+trusted.lineageId+'|'+input.content).digest('hex'):undefined);
   const scopeId=scopeOf(input),kind=kinds.has(input.kind)?input.kind:kinds.has(category)?category:input.sourceType==='task-outcome'?'outcome':'note';
   const placement=placementFor(input,trusted,config),metadata={...untrustedMetadata(input.metadata),sourceType:input.sourceType??'tool-record'};
   if(config.autoConsolidate!==false&&config.dedupEnabled===true&&typeof service.search==='function'&&typeof input.content==='string'){
@@ -61,7 +61,7 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
   const sessionId=typeof input.sessionId==='string'&&input.sessionId?input.sessionId:(typeof metadata.sessionId==='string'?metadata.sessionId:undefined);
   // The session id lets the service authorize a trusted identity scope without
   // weakening workspace access (HOST-REVIEW H2).
-  const result=service.saveMemory({scopeId,content:input.content,kind,metadata,...placement,...(sessionId?{sessionId}:{}),...(key?{idempotencyKey:key}:{})}, {...origin,...placement});
+  const result=service.saveMemory({scopeId,content:input.content,kind,metadata,...placement,...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{}),...(sessionId?{sessionId}:{}),...(key?{idempotencyKey:key}:{})}, {...origin,...placement});
   return {ids:[result.id],revision:result.revision};
  };
  bridge.captureSource=async(input,opts)=>{const result=await bridge.remember(input,opts);return{id:result.ids[0]};};

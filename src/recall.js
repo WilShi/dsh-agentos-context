@@ -1,5 +1,5 @@
 /** Add bounded, source-framed context only after downstream policy admits the human message. */
-import {randomUUID} from 'node:crypto';import {deriveQuery,formatPreparedContext} from './prepared-context.js';import {sessionIdentity} from './context-origin.js';
+import {randomUUID} from 'node:crypto';import {deriveQuery,formatPreparedContext} from './prepared-context.js';import {sessionIdentity} from './context-origin.js';import {isNoiseMemoryText,isRolePromptText} from './fallback-extractor.js';
 function ranked(hit){return Number(hit?.metadata?.rankScore??hit?.score??0);}
 async function searchScopes(backend,identity,config,query,signal){
  const baseScopes=identity.recallScopeIds??[identity.scopeId],compatibility=typeof backend.compatibilityWorkspaceScopes==='function'?await backend.compatibilityWorkspaceScopes(identity.workspaceScope??identity.scopeId):[];
@@ -12,7 +12,7 @@ async function searchScopes(backend,identity,config,query,signal){
 export function registerRecall(ctx,backend,config,options={}){let disposed=false;const off=ctx.on('agent/pre-step',async(payload,next)=>{
  const decision=await next();if(disposed||payload?.signal?.aborted||decision?.kind!=='enter')return decision;
  const identity=sessionIdentity(payload,config);let prepared=null;
- try{const query=deriveQuery(decision.messages);if(config.recallEnabled!==false&&query){const hits=await searchScopes(backend,identity,config,query,payload?.signal);prepared=formatPreparedContext(hits,{maxBytes:config.maxBytes,maxTokens:config.recallTokenBudget??1600,maxItemChars:config.recallItemMaxChars??600,query});}}
+ try{const query=deriveQuery(decision.messages);if(config.recallEnabled!==false&&query&&!isNoiseMemoryText(query)&&!isRolePromptText(query)){const hits=await searchScopes(backend,identity,config,query,payload?.signal);prepared=formatPreparedContext(hits,{maxBytes:config.maxBytes,maxTokens:config.recallTokenBudget??1600,maxItemChars:config.recallItemMaxChars??600,query});}}
  catch(error){ctx.logger.warn('[agentOS context] recall unavailable ('+(error?.code??'RECALL_ERROR')+')');return decision;}
  if(!prepared?.content)return decision;
  options.observability?.recordInjection?.({items:prepared.items.length,tokens:prepared.contentTokens,truncated:prepared.truncated===true});

@@ -60,6 +60,7 @@ import z from "@deepseek-ai/schemastery";
         schemaPrototype.volatile = function volatile() { return this; };
     }
 }
+export const DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small";
 export const ConfigSchema = z.object({
     baseUrl: z.string().default("http://127.0.0.1:8000"),
     authorizationRef: z.string().role("credential-ref").default("OPENCONTEXT_HTTP_AUTHORIZATION"),
@@ -78,13 +79,14 @@ export const ConfigSchema = z.object({
     enableInsights: z.boolean().default(true),
     enableKnowledge: z.boolean().default(true),
     /** Optional legacy tool and command aliases for old sessions; off by default. */
-    legacyToolAliases: z.boolean().default(false).volatile(),
+    legacyToolAliases: z.boolean().default(false),
     /** Embedding provider: auto/local/openai/gateway/off. */
     embeddingProvider: z.string().default("auto").volatile(),
     /** model gateway embedding (see docs/plans/2026-08-31 design §5.4). */
     embeddingBaseUrl: z.string().default("").volatile(),
-    embeddingModel: z.string().default("text-embedding-3-small").volatile(),
+    embeddingModel: z.string().default(DEFAULT_EMBEDDING_MODEL).volatile(),
     localEmbeddingModel: z.string().default("Xenova/multilingual-e5-small").volatile(),
+    localEmbeddingDtype: z.string().default("int8").volatile(),
     localEmbeddingCacheDir: z.string().default("").volatile(),
     allowRemoteModels: z.boolean().default(false).volatile(),
     allowModelDownloads: z.boolean().default(false).volatile(),
@@ -211,6 +213,9 @@ export function resolveConfig(patchConfig) {
     const envLocalEmbeddingModel = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_MODEL");
     if (envLocalEmbeddingModel !== undefined)
         fromEnv.localEmbeddingModel = envLocalEmbeddingModel;
+    const envLocalEmbeddingDtype = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_DTYPE");
+    if (envLocalEmbeddingDtype !== undefined)
+        fromEnv.localEmbeddingDtype = envLocalEmbeddingDtype;
     const envLocalEmbeddingCacheDir = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_CACHE_DIR");
     if (envLocalEmbeddingCacheDir !== undefined)
         fromEnv.localEmbeddingCacheDir = envLocalEmbeddingCacheDir;
@@ -303,10 +308,11 @@ export function resolveConfig(patchConfig) {
         embeddingProvider: patchConfig?.embeddingProvider ?? fromEnv.embeddingProvider ?? "auto",
         embeddingBaseUrl: patchConfig?.embeddingBaseUrl ?? fromEnv.embeddingBaseUrl ?? "",
         localEmbeddingModel: patchConfig?.localEmbeddingModel ?? fromEnv.localEmbeddingModel ?? "Xenova/multilingual-e5-small",
+        localEmbeddingDtype: patchConfig?.localEmbeddingDtype ?? fromEnv.localEmbeddingDtype ?? "int8",
         localEmbeddingCacheDir: patchConfig?.localEmbeddingCacheDir ?? fromEnv.localEmbeddingCacheDir ?? "",
         allowRemoteModels: patchConfig?.allowRemoteModels ?? fromEnv.allowRemoteModels ?? false,
         allowModelDownloads: patchConfig?.allowModelDownloads ?? fromEnv.allowModelDownloads ?? false,
-        embeddingModel: patchConfig?.embeddingModel ?? fromEnv.embeddingModel ?? "bgem3-embedding",
+        embeddingModel: patchConfig?.embeddingModel ?? fromEnv.embeddingModel ?? DEFAULT_EMBEDDING_MODEL,
         apiKeyEnv: patchConfig?.apiKeyEnv ?? fromEnv.apiKeyEnv ?? "AGENTOS_CONTEXT_API_KEY",
         embeddingBatchSize: patchConfig?.embeddingBatchSize ?? fromEnv.embeddingBatchSize ?? 10,
         embeddingTimeoutMs: patchConfig?.embeddingTimeoutMs ?? fromEnv.embeddingTimeoutMs ?? 15000,

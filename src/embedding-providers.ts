@@ -1,15 +1,12 @@
 import {createGatewayEmbeddingProvider} from './gateway-embedding-provider.ts'
-import {assertTrustedGatewayBase,isLoopbackGateway} from './gateway-policy.js'
+import {assertTrustedGatewayBase,isLoopbackGateway,buildOpenAiEmbeddingEndpoint} from './gateway-policy.js'
 
 interface CredentialsSeam { resolve(ref:string):Promise<{value:string}|undefined> }
 interface ProviderContext { credentials?:CredentialsSeam; get?(name:'credentials'):CredentialsSeam|undefined }
 interface ProviderOptions { fetcher?:typeof fetch; transformersLoader?:()=>Promise<any> }
 const RETRY=new Set([408,425,429,500,502,503,504])
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
-function endpoint(base:string){
- if(base.endsWith('/embeddings'))return base
- return base.endsWith('/v1')?base+'/embeddings':base+'/v1/embeddings'
-}
+const endpoint=buildOpenAiEmbeddingEndpoint
 function unavailable(mode:string,code:string,message:string){
  let lastError={code,message}
  return{
@@ -22,7 +19,7 @@ function unavailable(mode:string,code:string,message:string){
 }
 
 function createOpenAiProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
- const fetcher=options.fetcher??fetch;let dimensions:number|undefined,lastError:any
+ const fetcher=options.fetcher??fetch;let dimensions:number|undefined,lastError:any;const queryCache=new Map<string,number[]>();
  const readKey=async()=>{const credentials=ctx.credentials??ctx.get?.('credentials');return credentials!==undefined?(await credentials.resolve(config.apiKeyEnv))?.value:process.env[config.apiKeyEnv]}
  const base=()=>assertTrustedGatewayBase(config.embeddingBaseUrl,process.env,{allowRemote:config.allowRemoteModels===true,allowLocal:true})
  async function embedBatch(texts:string[]){
@@ -48,20 +45,20 @@ function createOpenAiProvider(ctx:ProviderContext,config:any,options:ProviderOpt
   getModelName:()=>config.embeddingModel,getDimensions:()=>dimensions,
   isConfigured:async()=>{try{base();const key=await readKey();return isLoopbackGateway(config.embeddingBaseUrl)||!!key?.length}catch{return false}},
   describe:async()=>({mode:'openai',model:config.embeddingModel,baseUrl:config.embeddingBaseUrl,configured:await (async()=>{try{base();const key=await readKey();return isLoopbackGateway(config.embeddingBaseUrl)||!!key?.length}catch{return false}})(),dimensions:dimensions??null,lastError}),
-  embedQuery:async(text:string)=>(await embedBatch([String(text).slice(0,2000)]))[0],
+  embedQuery:async(text:string)=>{const key=String(text).normalize('NFKC').toLocaleLowerCase().trim();const cached=queryCache.get(key);if(cached)return cached;const value=(await embedBatch([String(text).slice(0,2000)]))[0];if(queryCache.size>=256)queryCache.delete(queryCache.keys().next().value!);queryCache.set(key,value);return value;},
   embedDocuments:async(texts:string[])=>{const out:number[][]=[];for(let i=0;i<texts.length;i+=Math.max(1,config.embeddingBatchSize??10)){try{out.push(...await embedBatch(texts.slice(i,i+Math.max(1,config.embeddingBatchSize??10)).map(x=>String(x).slice(0,8000))))}catch(error){lastError=error;throw error}}return out},
  }
 }
 
 function createLocalProvider(config:any,options:ProviderOptions={}){
- let pipePromise:Promise<any>|undefined,dimensions:number|undefined,lastError:any
+ let pipePromise:Promise<any>|undefined,dimensions:number|undefined,lastError:any;const queryCache=new Map<string,number[]>();
  const model=config.localEmbeddingModel||'Xenova/multilingual-e5-small'
  const loader=options.transformersLoader??(()=>import('@huggingface/transformers'))
  const getPipe=()=>pipePromise??=(async()=>{
   try{
    const lib=await loader();const env=lib.env
    if(env){env.allowRemoteModels=config.allowModelDownloads===true;env.allowLocalModels=true;if(config.localEmbeddingCacheDir)env.cacheDir=config.localEmbeddingCacheDir}
-   return await lib.pipeline('feature-extraction',model,{quantized:true})
+   return await lib.pipeline('feature-extraction',model,{dtype:config.localEmbeddingDtype??'int8'})
   }catch(error:any){lastError={code:'LOCAL_EMBEDDING_UNAVAILABLE',message:'本地嵌入不可用：请安装 @huggingface/transformers，并按需允许模型下载。',cause:error?.message};pipePromise=undefined;throw error}
  })()
  async function embed(texts:string[],query:boolean){
@@ -79,17 +76,33 @@ function createLocalProvider(config:any,options:ProviderOptions={}){
   getModelName:()=> 'local:'+model,getDimensions:()=>dimensions,
   isConfigured:async()=>{try{await loader();return true}catch{return false}},
   describe:async()=>({mode:'local',model,configured:await (async()=>{try{await loader();return true}catch{return false}})(),dimensions:dimensions??null,downloadAllowed:config.allowModelDownloads===true,lastError}),
-  embedQuery:async(text:string)=>(await embed([text],true))[0],
+  embedQuery:async(text:string)=>{const key=String(text).normalize('NFKC').toLocaleLowerCase().trim();const cached=queryCache.get(key);if(cached)return cached;const value=(await embed([text],true))[0];if(queryCache.size>=256)queryCache.delete(queryCache.keys().next().value!);queryCache.set(key,value);return value;},
   embedDocuments:async(texts:string[])=>embed(texts,false),
  }
 }
 
 export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
- const mode=['auto','local','openai','gateway','off'].includes(config.embeddingProvider)?config.embeddingProvider:'auto'
- if(mode==='off')return unavailable('off','EMBEDDING_DISABLED','语义嵌入已关闭；BM25 与图检索仍可用。')
- if(mode==='local'||(mode==='auto'&&!config.embeddingBaseUrl))return createLocalProvider(config,options)
- if(mode==='openai')return createOpenAiProvider(ctx,config,options)
- if(mode==='gateway'||mode==='auto')return createGatewayEmbeddingProvider(ctx,config,{fetcher:options.fetcher})
- return unavailable(mode,'EMBEDDING_DISABLED','未知嵌入提供器。')
+ let delegate:any,key=''
+ const create=()=>{
+  const mode=['auto','local','openai','gateway','off'].includes(config.embeddingProvider)?config.embeddingProvider:'auto'
+  if(mode==='off')return unavailable('off','EMBEDDING_DISABLED','语义嵌入已关闭；BM25 与图检索仍可用。')
+  if(mode==='local'||(mode==='auto'&&!config.embeddingBaseUrl))return createLocalProvider(config,options)
+  if(mode==='openai')return createOpenAiProvider(ctx,config,options)
+  if(mode==='gateway'||mode==='auto')return createGatewayEmbeddingProvider(ctx,config,{fetcher:options.fetcher})
+  return unavailable(mode,'EMBEDDING_DISABLED','未知嵌入提供器。')
+ }
+ const current=()=>{
+  const signature=JSON.stringify([config.embeddingProvider,config.embeddingBaseUrl,config.embeddingModel,config.localEmbeddingModel,config.localEmbeddingCacheDir,config.localEmbeddingDtype,config.allowRemoteModels,config.allowModelDownloads,config.apiKeyEnv,config.embeddingBatchSize,config.embeddingTimeoutMs])
+  if(signature!==key){delegate=create();key=signature}
+  return delegate
+ }
+ return{
+  getModelName:()=>current().getModelName(),
+  getDimensions:()=>current().getDimensions(),
+  isConfigured:async()=>current().isConfigured(),
+  describe:async()=>current().describe(),
+  embedQuery:async(text:string)=>current().embedQuery(text),
+  embedDocuments:async(texts:string[])=>current().embedDocuments(texts),
+ }
 }
 export type AgentosEmbeddingProvider=ReturnType<typeof createEmbeddingProvider>

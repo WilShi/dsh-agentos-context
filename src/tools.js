@@ -212,6 +212,13 @@ function makeTools(backend, config) {
             const result = await backend.remember({
                 content,
                 metadata: asRecord(args.metadata),
+                kind: args.kind,
+                layer: args.layer,
+                importance: args.importance,
+                validFrom: args.validFrom,
+                validTo: args.validTo,
+                idempotencyKey: args.idempotencyKey,
+                entityIds: args.entityIds,
                 scopeId,
                 userId,
                 sessionId,
@@ -289,6 +296,7 @@ function makeTools(backend, config) {
             },
             content: { type: "string", required: true, description: "New content." },
             reason: { type: "string", description: "Why this is being revised." },
+            expectedRevision: { type: "number", description: "Optional optimistic concurrency revision." },
             scope: MEMORY_SCOPE_PARAMETER,
         },
         execute: async (args, ctx) => runTool(async () => {
@@ -305,6 +313,7 @@ function makeTools(backend, config) {
             const result = await backend.revise({
                 id,
                 content,
+                expectedRevision: args.expectedRevision,
                 reason: typeof args.reason === "string" ? args.reason : undefined,
                 scopeId,
                 userId,
@@ -327,6 +336,7 @@ function makeTools(backend, config) {
                 description: "Id of the entry to retire.",
             },
             reason: { type: "string", description: "Why this is being retired." },
+            expectedRevision: { type: "number", description: "Optional optimistic concurrency revision." },
             scope: MEMORY_SCOPE_PARAMETER,
         },
         execute: async (args, ctx) => runTool(async () => {
@@ -339,6 +349,7 @@ function makeTools(backend, config) {
             const userId = scopeId;
             await backend.retire({
                 id,
+                expectedRevision: args.expectedRevision,
                 reason: typeof args.reason === "string" ? args.reason : undefined,
                 scopeId,
                 userId,

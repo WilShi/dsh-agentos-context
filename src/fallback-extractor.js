@@ -128,3 +128,38 @@ export function extractFallbackMemories(text, options = {}) {
 }
 
 export const extractFallback = extractFallbackMemories;
+const ONTOLOGY_NAMES = [
+  { type: 'Project', pattern: /agentOS context|dsh-[a-z0-9-]+|gods-eye-view|dsh-memory-engine|@[a-z0-9_-]+\/[a-z0-9_-]+/giu },
+  { type: 'Service', pattern: /PostgreSQL|SQLite|OpenAI|DeepSeek|Kimi|TencentDB|MemOS|Transformers\.js|BM25|RRF/giu },
+];
+export function extractFallbackOntology(value) {
+  const text = String(value ?? '');
+  const entities = [], byName = new Map();
+  for (const { type, pattern } of ONTOLOGY_NAMES) {
+    for (const match of text.matchAll(pattern)) {
+      const name = match[0];
+      if (byName.has(name.toLocaleLowerCase())) continue;
+      const entity = { name, type, aliases: [] };
+      byName.set(name.toLocaleLowerCase(), entity);
+      entities.push(entity);
+    }
+  }
+  const relations = [];
+  const normalized = text.toLocaleLowerCase();
+  for (const subject of entities) for (const object of entities) {
+    if (subject === object) continue;
+    for (const separator of [' depends on ', ' 依赖 ', ' 使用 ', ' 属于 ']) {
+      const candidate = subject.name + separator + object.name;
+      if (normalized.includes(candidate.toLocaleLowerCase())) { relations.push({ subject: subject.name, predicate: 'depends_on', object: object.name, quote: candidate }); break; }
+    }
+    if (relations.length >= 4) break;
+  }
+  return { entities: entities.slice(0, 8), relations };
+}
+export function isNoiseMemoryText(value) { return isNoise(value); }
+export function isRolePromptText(value) {
+  const text = cleanSegment(value);
+  return /^你是.*(?:团队|teammate|设计师|server-dev)/iu.test(text)
+    || /^你是.*(?:研究型|实现型|Agent|agent)/iu.test(text);
+}
+export function isLowValueMemoryText(value) { return isNoise(value) || isRolePromptText(value); }

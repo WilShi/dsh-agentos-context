@@ -1,25 +1,54 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from './ui-primitives.tsx'
 import type { ConfigCardFace } from './ConfigCard.tsx'
 import css from './ConfigCard.module.css'
 import { t } from './i18n.ts'
 
-type Provider = 'auto' | 'local' | 'openai' | 'gateway' | 'off'
+export type RetrievalProvider = 'auto' | 'local' | 'openai' | 'gateway' | 'off'
+export interface MemoryRetrievalSettingsState {
+  dirty: boolean
+  busy: boolean
+  valid: boolean
+  provider: RetrievalProvider
+}
+export interface MemoryRetrievalSettingsHandle {
+  save: () => Promise<boolean>
+}
 
-export function MemoryRetrievalSettings({ scope, disabled = false, modelsCacheDir }: { scope: ConfigCardFace['scope']; disabled?: boolean; modelsCacheDir?: string }) {
+type Props = {
+  scope: ConfigCardFace['scope']
+  disabled?: boolean
+  modelsCacheDir?: string
+  onStateChange?: (state: MemoryRetrievalSettingsState) => void
+}
+
+export const MemoryRetrievalSettings = forwardRef<MemoryRetrievalSettingsHandle, Props>(function MemoryRetrievalSettings({ scope, disabled = false, modelsCacheDir, onStateChange }, ref) {
   const snapshot = useSyncExternalStore(listener => scope.subscribe(listener), () => scope.getSnapshot())
   const value = snapshot.value ?? {}
+  const hasSettingsCacheDir = value.localEmbeddingCacheDir !== undefined
+  const initialCacheDir = useRef('')
+  const cacheDirFallbackReady = useRef(false)
+  if (!cacheDirFallbackReady.current && (hasSettingsCacheDir || modelsCacheDir !== undefined)) {
+    initialCacheDir.current = hasSettingsCacheDir ? String(value.localEmbeddingCacheDir) : modelsCacheDir!
+    cacheDirFallbackReady.current = true
+  }
+  const [cacheDirSaved, setCacheDirSaved] = useState(false)
+  const currentCacheDir = cacheDirSaved
+    ? String(value.localEmbeddingCacheDir ?? '')
+    : hasSettingsCacheDir
+      ? String(value.localEmbeddingCacheDir)
+      : initialCacheDir.current
   const current = {
-    provider: (value.embeddingProvider ?? 'auto') as Provider,
+    provider: (value.embeddingProvider ?? 'auto') as RetrievalProvider,
     baseUrl: String(value.embeddingBaseUrl ?? ''),
     localModel: String(value.localEmbeddingModel ?? 'Xenova/multilingual-e5-small'),
-    cacheDir: modelsCacheDir ?? String(value.localEmbeddingCacheDir ?? ''),
+    cacheDir: currentCacheDir,
     allowRemote: value.allowRemoteModels === true,
     allowDownloads: value.allowModelDownloads === true,
     tokenBudget: Number(value.recallTokenBudget ?? 1600),
     itemChars: Number(value.recallItemMaxChars ?? 600),
   }
-  const [provider, setProvider] = useState<Provider>(current.provider)
+  const [provider, setProvider] = useState<RetrievalProvider>(current.provider)
   const [baseUrl, setBaseUrl] = useState(current.baseUrl)
   const [localModel, setLocalModel] = useState(current.localModel)
   const [cacheDir, setCacheDir] = useState(current.cacheDir)
@@ -40,29 +69,39 @@ export function MemoryRetrievalSettings({ scope, disabled = false, modelsCacheDi
   const tokens = Number(tokenBudget), chars = Number(itemChars)
   const valid = Number.isInteger(tokens) && tokens >= 200 && tokens <= 8000 && Number.isInteger(chars) && chars >= 100 && chars <= 4000
     && (['local', 'off', 'auto'].includes(provider) || !!baseUrl.trim())
-  const dirty = provider !== current.provider || baseUrl.trim() !== current.baseUrl || localModel.trim() !== current.localModel || cacheDir.trim() !== current.cacheDir
+  const cacheDirChanged = cacheDir.trim() !== current.cacheDir
+  const dirty = provider !== current.provider || baseUrl.trim() !== current.baseUrl || localModel.trim() !== current.localModel || cacheDirChanged
     || allowRemote !== current.allowRemote || allowDownloads !== current.allowDownloads || tokens !== current.tokenBudget || chars !== current.itemChars
   const save = async () => {
-    if (!valid || !dirty || busy || disabled) return
+    if (busy || disabled) return false
+    if (!dirty) return true
+    if (!valid) return false
     setBusy(true); setError('')
     const ops: any[] = []
     if (provider !== current.provider) ops.push({ op: 'set', path: ['embeddingProvider'], value: provider })
     if (baseUrl.trim() !== current.baseUrl) ops.push(baseUrl.trim() ? { op: 'set', path: ['embeddingBaseUrl'], value: baseUrl.trim() } : { op: 'unset', path: ['embeddingBaseUrl'] })
     if (localModel.trim() !== current.localModel) ops.push({ op: 'set', path: ['localEmbeddingModel'], value: localModel.trim() })
-    if (cacheDir.trim() !== current.cacheDir) ops.push(cacheDir.trim() ? { op: 'set', path: ['localEmbeddingCacheDir'], value: cacheDir.trim() } : { op: 'unset', path: ['localEmbeddingCacheDir'] })
+    if (cacheDirChanged) ops.push(cacheDir.trim() ? { op: 'set', path: ['localEmbeddingCacheDir'], value: cacheDir.trim() } : { op: 'unset', path: ['localEmbeddingCacheDir'] })
     if (allowRemote !== current.allowRemote) ops.push({ op: 'set', path: ['allowRemoteModels'], value: allowRemote })
     if (allowDownloads !== current.allowDownloads) ops.push({ op: 'set', path: ['allowModelDownloads'], value: allowDownloads })
     if (tokens !== current.tokenBudget) ops.push({ op: 'set', path: ['recallTokenBudget'], value: tokens })
     if (chars !== current.itemChars) ops.push({ op: 'set', path: ['recallItemMaxChars'], value: chars })
     try {
       const accepted = await scope.mutate(ops, snapshot.revision)
-      if (accepted === false) setError(t('config.saveFailed'))
-    } catch { setError(t('config.saveFailed')) } finally { setBusy(false) }
+      if (accepted === false) { setError(t('config.saveFailed')); return false }
+      if (cacheDirChanged) setCacheDirSaved(true)
+      return true
+    } catch { setError(t('config.saveFailed')); return false } finally { setBusy(false) }
   }
+  useImperativeHandle(ref, () => ({ save }))
+  useEffect(() => {
+    onStateChange?.({ dirty, busy, valid, provider })
+  }, [onStateChange, dirty, busy, valid, provider])
+
   return <div className={css.field} data-memory-retrieval-settings>
     <div className={css.field}>
       <label className={css.label} htmlFor="oc-embedding-provider">{t('config.retrieval.provider')}</label>
-      <select id="oc-embedding-provider" className={css.select} value={provider} disabled={disabled || busy} onChange={event => setProvider(event.target.value as Provider)}>
+      <select id="oc-embedding-provider" className={css.select} value={provider} disabled={disabled || busy} onChange={event => setProvider(event.target.value as RetrievalProvider)}>
         <option value="auto">{t('config.retrieval.auto')}</option>
         <option value="local">{t('config.retrieval.local')}</option>
         <option value="openai">OpenAI compatible</option>
@@ -96,6 +135,6 @@ export function MemoryRetrievalSettings({ scope, disabled = false, modelsCacheDi
     </div>
     {!valid ? <p className={css.error} role="alert">{t('config.retrieval.invalid')}</p> : null}
     {error ? <p className={css.error} role="alert">{error}</p> : null}
-    <div className={css.actions}><Button variant="primary" disabled={!valid || !dirty || disabled || busy} onClick={() => void save()}>{t('common.save')}</Button></div>
+    <div className={css.actions}><Button variant="primary" disabled={!valid || !dirty || disabled || busy} onClick={() => void save()}>{busy ? t('common.saving') : t('config.retrieval.save')}</Button></div>
   </div>
-}
+})

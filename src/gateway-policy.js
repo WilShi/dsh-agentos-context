@@ -28,6 +28,11 @@ export function assertTrustedGatewayBase(value,env=process.env,options={}){
  if(url.protocol==='http:'&&mayUsePlainHttp(url)&&options.allowLocal===true)return normalized;
  throw fail();
 }
+export function buildOpenAiEmbeddingEndpoint(base){
+ const normalized=new URL(base).href.replace(/\/+$/,'');
+ if(normalized.endsWith('/embeddings'))return normalized;
+ return normalized.endsWith('/v1')?normalized+'/embeddings':normalized+'/v1/embeddings';
+}
 export function isLoopbackGateway(value){
  try{return mayUsePlainHttp(new URL(normalize(value)));}catch{return false;}
 }

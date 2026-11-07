@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {createEmbeddingProvider} from '../src/embedding-providers.ts'
 import {assertTrustedGatewayBase} from '../src/gateway-policy.js'
 import {resolveConfig} from '../src/config.js'
+import {verifyDraftKey} from '../src/verify-key.ts'
 
 const base={
  apiKeyEnv:'TEST_EMBEDDING_KEY',embeddingModel:'text-embedding-3-small',embeddingBaseUrl:'https://models.example.com',
@@ -40,7 +41,7 @@ test('remote HTTPS requires explicit consent and non-loopback plain HTTP is alwa
 test('local provider is offline by default and uses E5 query/passage prefixes',async()=>{
  const inputs=[];let env
  const loader=async()=>({env:(env={allowRemoteModels:true}),pipeline:async(name,model,options)=>{
-  assert.equal(name,'feature-extraction');assert.equal(model,'Xenova/test-e5');assert.equal(options.quantized,true)
+  assert.equal(name,'feature-extraction');assert.equal(model,'Xenova/test-e5');assert.equal(options.dtype,'int8')
   return async(texts)=>{inputs.push(texts);return{tolist:()=>texts.map(()=>[.25,.75])}}
  }})
  const provider=createEmbeddingProvider({}, {...base,embeddingProvider:'local',embeddingBaseUrl:'',allowModelDownloads:false}, {transformersLoader:loader})
@@ -65,4 +66,52 @@ test('provider and recall budgets resolve with bounded values',()=>{
  assert.equal(config.recallTokenBudget,8000);assert.equal(config.recallItemMaxChars,100)
  const invalid=resolveConfig({embeddingProvider:'not-real'})
  assert.equal(invalid.embeddingProvider,'auto')
+})
+
+test('provider lifecycle disables remote calls immediately after off',async()=>{
+ let calls=0
+ const config={...base,embeddingProvider:'openai'}
+ const provider=createEmbeddingProvider({credentials:{resolve:async()=>({value:'synthetic'})}},config,{fetcher:async()=>{calls++;return response([[1,0]])}})
+ await provider.embedQuery('first')
+ config.embeddingProvider='off'
+ await assert.rejects(provider.embedQuery('second'),{code:'EMBEDDING_DISABLED'})
+ assert.equal(calls,1)
+})
+
+test('local provider recreates pipeline and cache when model or cache changes',async()=>{
+ const models=[],environments=[]
+ const loader=async()=>{
+  const env={};environments.push(env)
+  return {
+   env,
+   pipeline:async(name,model)=>{
+    models.push(model)
+    return async()=>({tolist:()=>[[.1,.2]]})
+   },
+  };
+ };
+ const config={...base,embeddingProvider:'local',embeddingBaseUrl:'',localEmbeddingModel:'Xenova/model-a',localEmbeddingCacheDir:'/virtual/cache-a'}
+ const provider=createEmbeddingProvider({},config,{transformersLoader:loader})
+ await provider.embedQuery('one')
+ config.localEmbeddingModel='Xenova/model-b';config.localEmbeddingCacheDir='/virtual/cache-b'
+ await provider.embedQuery('two')
+ assert.deepEqual(models,['Xenova/model-a','Xenova/model-b'])
+ assert.equal(provider.getModelName(),'local:Xenova/model-b')
+})
+
+test('verify-key accepts a complete OpenAI embeddings endpoint without duplication',async()=>{
+ const urls=[]
+ const result=await verifyDraftKey({apiKey:'synthetic'}, {...base,embeddingProvider:'openai',embeddingBaseUrl:'https://models.example.com/v1/embeddings'}, async url=>{urls.push(String(url));return response([[1,0]])})
+ assert.equal(result.ok,true)
+ assert.deepEqual(urls,['https://models.example.com/v1/embeddings'])
+})
+
+test('query embedding cache avoids duplicate remote calls',async()=>{
+ process.env.TEST_EMBEDDING_KEY='secret'
+ let calls=0
+ const provider=createEmbeddingProvider({}, {...base,embeddingProvider:'openai'}, {fetcher:async()=>{calls++;return response([[1,0]])}})
+ const first=await provider.embedQuery('same query')
+ const second=await provider.embedQuery('same query')
+ assert.deepEqual(first,second)
+ assert.equal(calls,1)
 })

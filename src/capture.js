@@ -2,7 +2,7 @@
 import {createHash} from 'node:crypto';
 import {humanMessageRows,sessionIdentity} from './context-origin.js';
 import {containsSecret} from './secrets.js';
-import {extractFallbackMemories} from './fallback-extractor.js';
+import {extractFallbackMemories,extractFallbackOntology} from './fallback-extractor.js';
 export function registerCapture(ctx,backend,config,options={}){
  const distiller=options.distiller??null;let disposed=false,queued=0,tail=Promise.resolve();
  const seen=new Set();const abort=new AbortController();const warnings=new Set();

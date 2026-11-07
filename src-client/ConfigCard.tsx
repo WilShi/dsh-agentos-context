@@ -30,7 +30,7 @@ import type { ModelsResult, OcApi, VerifyKeyResult } from './api.ts'
 import type { ContextApi } from './context-api.ts'
 import { ContextModal } from './ContextModal.tsx'
 import { ContextWorkbench } from './ContextWorkbench.tsx'
-import { MemoryRetrievalSettings } from './MemoryRetrievalSettings.tsx'
+import { MemoryRetrievalSettings, type MemoryRetrievalSettingsHandle, type MemoryRetrievalSettingsState } from './MemoryRetrievalSettings.tsx'
 import css from './ConfigCard.module.css'
 import { t } from './i18n.ts'
 
@@ -99,6 +99,31 @@ function isOverridden(snapshot: ConfigFormSnapshot<AgentosContextSection>, key: 
   return typeof user === 'object' && user !== null && key in user
 }
 
+/** Keep the host's active horizontal settings item visible at narrow widths. */
+export function revealActiveSettingsNav(card: HTMLElement | null): void {
+  const dialog = card?.closest('[role="dialog"]')
+  const nav = dialog?.querySelector('nav')
+  if (!nav) return
+  const active = [...nav.querySelectorAll('button')].find(button =>
+    button.getAttribute('aria-current') === 'page'
+    || button.getAttribute('aria-selected') === 'true'
+    || [...button.classList].some(name => name === 'active' || name.endsWith('_active')),
+  )
+  if (!active) return
+  let scroller = active.parentElement
+  while (scroller && scroller !== dialog) {
+    const overflow = getComputedStyle(scroller).overflowX
+    if (scroller.scrollWidth > scroller.clientWidth && (overflow === 'auto' || overflow === 'scroll')) break
+    scroller = scroller.parentElement
+  }
+  if (!scroller || scroller === dialog) return
+  const activeRect = active.getBoundingClientRect()
+  const scrollerRect = scroller.getBoundingClientRect()
+  if (activeRect.left >= scrollerRect.left && activeRect.right <= scrollerRect.right) return
+  const target = activeRect.left - scrollerRect.left + scroller.scrollLeft - (scroller.clientWidth - activeRect.width) / 2
+  scroller.scrollLeft = Math.max(0, target)
+}
+
 export function ConfigCard(props: ConfigCardFace) {
   const { api, contextApi, scope } = props
   // scope.subscribe/getSnapshot 是类方法、内部引用 this —— 必须箭头包装，
@@ -148,9 +173,18 @@ export function ConfigCard(props: ConfigCardFace) {
   const embeddingBaseUrl = models?.embeddingBaseUrl ?? DEFAULTS.embeddingBaseUrl
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsError, setSettingsError] = useState('')
+  const [retrievalState, setRetrievalState] = useState<MemoryRetrievalSettingsState>({
+    dirty: false,
+    busy: false,
+    valid: true,
+    provider: fieldValue<MemoryRetrievalSettingsState['provider']>(snapshot, 'embeddingProvider', 'auto'),
+  })
+  const cardRef = useRef<HTMLElement | null>(null)
+  const retrievalRef = useRef<MemoryRetrievalSettingsHandle>(null)
   const credentialEpoch = useRef(0)
   const copyTimer = useRef<number | undefined>(undefined)
 
+  useEffect(() => { revealActiveSettingsNav(cardRef.current) }, [])
   useEffect(() => { setDistillDraft(distillModel) }, [distillModel])
   useEffect(() => { setEmbeddingDraft(embeddingModel) }, [embeddingModel])
   useEffect(() => { setCaptureDraft(capturePrompts) }, [capturePrompts])
@@ -198,9 +232,14 @@ export function ConfigCard(props: ConfigCardFace) {
   }, [props, apiKeyEnv, refreshCredential, snapshot.status])
 
   const checkAndSave = async () => {
-    if (!editable || settingsBusy) return
+    if (!editable || settingsBusy || retrievalState.busy) return
     const key = draft.trim()
-    if (!key) return
+    if (!key || (retrievalState.dirty && !retrievalState.valid)) return
+    setSettingsError('')
+    // Always ask the child to flush first: this also covers a just-edited draft
+    // whose dirty notification has not reached the parent yet. Clean save is a no-op.
+    const saved = await retrievalRef.current?.save()
+    if (!saved) { setSettingsError(t('config.retrieval.saveBeforeVerifyFailed')); return }
     // M6: capture the generation and the credential reference this key was
     // verified against. A model/ref switch (or a newer save) during the round
     // trip must not store the key under the now-current reference.
@@ -312,7 +351,7 @@ export function ConfigCard(props: ConfigCardFace) {
 
   if (snapshot.status !== 'ready') return (
     <>
-      <section className={css.card} data-agentos-config-card>
+      <section ref={cardRef} className={css.card} data-agentos-config-card>
         <div className={css.header}>
           <div>
             <h3 className={css.title}>agentOS context</h3>
@@ -328,7 +367,10 @@ export function ConfigCard(props: ConfigCardFace) {
 
   const embeddingProvider = fieldValue<'auto' | 'local' | 'openai' | 'gateway' | 'off'>(snapshot, 'embeddingProvider', 'auto')
   const localMode = embeddingProvider === 'local' || (embeddingProvider === 'auto' && !fieldValue(snapshot, 'embeddingBaseUrl', ''))
-  const badge = localMode
+  const offMode = embeddingProvider === 'off'
+  const badge = offMode
+    ? { text: t('config.badge.off'), cls: css.badgeMuted }
+    : localMode
     ? { text: t('config.badge.local'), cls: css.badgeOk }
     : credential.configured
     ? verify.phase === 'ok'
@@ -340,7 +382,7 @@ export function ConfigCard(props: ConfigCardFace) {
 
   return (
     <>
-      <section className={css.card} data-agentos-config-card>
+      <section ref={cardRef} className={css.card} data-agentos-config-card>
         <div className={css.header}>
           <div>
             <h3 className={css.title}>agentOS context</h3>
@@ -355,7 +397,7 @@ export function ConfigCard(props: ConfigCardFace) {
         {settingsError ? <p className={css.error} role="alert">{settingsError}</p> : null}
         {!snapshot.writable ? <p className={css.hint}>{t('config.readOnly')}</p> : null}
 
-        {localMode ? <p className={css.hint}>{t('config.localKeyNotRequired')}</p> : null}
+        {offMode ? <p className={css.hint}>{t('config.offNotice')}</p> : localMode ? <p className={css.hint}>{t('config.localKeyNotRequired')}</p> : null}
         <div className={css.field}>
           <label className={css.label} htmlFor="oc-api-key">{t('config.gatewayKey', { env: apiKeyEnv })}</label>
           <div className={css.row}>
@@ -376,8 +418,8 @@ export function ConfigCard(props: ConfigCardFace) {
                 borderRadius: 8,
               }}
             />
-            <Button variant="primary" disabled={!draft.trim() || verify.phase === 'checking' || !credential.writable || !editable || settingsBusy} onClick={() => { void checkAndSave() }}>
-              {verify.phase === 'checking' ? t('config.verify.checking') : t('config.verify.checkAndSave')}
+            <Button variant="primary" disabled={!draft.trim() || verify.phase === 'checking' || !credential.writable || !editable || settingsBusy || retrievalState.busy || (retrievalState.dirty && !retrievalState.valid)} onClick={() => { void checkAndSave() }}>
+              {verify.phase === 'checking' ? t('config.verify.checking') : retrievalState.dirty ? t('config.verify.saveProviderAndCheck') : t('config.verify.checkAndSave')}
             </Button>
           </div>
           <p className={css.hint}>
@@ -405,7 +447,7 @@ export function ConfigCard(props: ConfigCardFace) {
           ) : null}
         </div>
 
-        <div className={css.field}>
+        {!['local', 'off'].includes(retrievalState.provider) ? <div className={css.field}>
           <label className={css.label} htmlFor="oc-embedding-model">{t('config.embeddingModel')}</label>
           <div className={css.row}>
             <select
@@ -419,9 +461,9 @@ export function ConfigCard(props: ConfigCardFace) {
             {isOverridden(snapshot, 'embeddingModel') ? <span className={css.overridden}>{t('config.overridden')}</span> : null}
           </div>
           <p className={css.hint}>{t('config.embeddingHint')}</p>
-        </div>
+        </div> : null}
 
-        <MemoryRetrievalSettings scope={scope} disabled={!editable || settingsBusy} modelsCacheDir={models?.localEmbeddingCacheDir} />
+        <MemoryRetrievalSettings ref={retrievalRef} scope={scope} disabled={!editable || settingsBusy} modelsCacheDir={models?.localEmbeddingCacheDir} onStateChange={setRetrievalState} />
 
         <div className={css.automation}>
           <span className={css.automationTitle}>{t('config.automation')}</span>

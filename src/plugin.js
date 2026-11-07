@@ -104,6 +104,7 @@ export async function apply(ctx, config) {
             // Patch (Settings) values now win over environment defaults, so a
             // live edit is what the next operation actually uses (HOST-REVIEW M4).
             Object.assign(resolved, resolveConfig(config), restartOnly, { contextDbPath: openContextDb });
+            scheduleBackfill();
         }
         catch (error) {
             ctx.logger.warn?.("[agentOS context] volatile config update rejected; keeping the previous values (" + (error?.code ?? "INVALID_INPUT") + ")");
@@ -135,12 +136,26 @@ export async function apply(ctx, config) {
     try {
         try {
             if (storeDegraded || !resolved.contextDbPath) throw Object.assign(new Error("sidecar unavailable"), { code: "STORE_UNAVAILABLE" });
-            vectorIndex = createContextVectorIndex({ dbPath: resolved.contextDbPath + ".vectors", provider: embeddingProvider, maxRows: VECTOR_MAX_ROWS });
+            vectorIndex = createContextVectorIndex({ dbPath: resolved.contextDbPath + ".vectors", provider: embeddingProvider, maxRows: VECTOR_MAX_ROWS, listMemories: (input) => contextStore.listRetrievalMemories(input) });
         }
         catch (error) { ctx.logger.warn("[agentOS context] semantic sidecar unavailable; lexical and graph search remain active (" + (error?.code ?? "VECTOR_UNAVAILABLE") + ")"); }
         contextService = createContextService({ store: contextStore, legacy: legacyBackend, config: resolved, sessions: ctx.sessions, vectorIndex, observability, defaultScope: () => resolved.scopeId || "local:default" });
         backend = createBackendBridge({ service: contextService, legacy: legacyBackend, defaultScope: () => resolved.scopeId || "local:default", config: resolved });
         usage = createUsageTracker(ctx, contextStore);
+        let backfillSerial = Promise.resolve(), lastBackfillModel;
+        const scheduleBackfill = () => {
+            if (!vectorIndex || typeof vectorIndex.backfill !== 'function') return backfillSerial;
+            const modelName = embeddingProvider.getModelName();
+            if (modelName === lastBackfillModel) return backfillSerial;
+            lastBackfillModel = modelName;
+            backfillSerial = backfillSerial.then(async () => {
+                if (await embeddingProvider.isConfigured() !== true) return;
+                const scopes = await contextService.listScopes();
+                for (const scope of scopes) await vectorIndex.backfill(scope.id);
+            }).catch(error => { ctx.logger.warn?.('[agentOS context] semantic backfill unavailable (' + (error?.code ?? 'EMBEDDING_UNAVAILABLE') + ')'); });
+            return backfillSerial;
+        };
+        setTimeout(() => void scheduleBackfill(), 0);
     } catch (error) {
         await Promise.allSettled([Promise.resolve().then(() => vectorIndex?.close?.()), Promise.resolve().then(() => contextStore.close()), Promise.resolve().then(() => legacyBackend.dispose?.())]);
         throw error;

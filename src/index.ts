@@ -71,13 +71,15 @@ export interface Config {
   /** Whether knowledge tools and document routes are registered. */
   enableKnowledge?: boolean
   /** Optional legacy aliases for old sessions; disabled for the independent OSS product. */
-  legacyToolAliases: Volatile<boolean>
+  legacyToolAliases?: boolean
   /** Embedding implementation selected by the user. */
   embeddingProvider: Volatile<'auto' | 'local' | 'openai' | 'gateway' | 'off'>
   /** Company embedding gateway base URL. */
   embeddingBaseUrl?: string
   /** Local Transformers.js model identifier. */
   localEmbeddingModel: Volatile<string>
+  /** Local model numeric weight format, for example int8 or fp32. */
+  localEmbeddingDtype: Volatile<string>
   /** Optional local model cache directory. */
   localEmbeddingCacheDir: Volatile<string>
   /** Explicit consent to send selected text and credentials to remote HTTPS models. */
