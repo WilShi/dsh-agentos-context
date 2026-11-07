@@ -85,7 +85,7 @@ export const ConfigSchema = z.object({
     embeddingBaseUrl: z.string().default("").volatile(),
     embeddingModel: z.string().default("text-embedding-3-small").volatile(),
     localEmbeddingModel: z.string().default("Xenova/multilingual-e5-small").volatile(),
-    localEmbeddingCacheDir: z.string().default(""),
+    localEmbeddingCacheDir: z.string().default("").volatile(),
     allowRemoteModels: z.boolean().default(false).volatile(),
     allowModelDownloads: z.boolean().default(false).volatile(),
     apiKeyEnv: z.string().role("credential-ref").default("AGENTOS_CONTEXT_API_KEY"),

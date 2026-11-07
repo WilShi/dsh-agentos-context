@@ -79,7 +79,7 @@ export interface Config {
   /** Local Transformers.js model identifier. */
   localEmbeddingModel: Volatile<string>
   /** Optional local model cache directory. */
-  localEmbeddingCacheDir?: string
+  localEmbeddingCacheDir: Volatile<string>
   /** Explicit consent to send selected text and credentials to remote HTTPS models. */
   allowRemoteModels: Volatile<boolean>
   /** Explicit consent to download the selected local model on first use. */
