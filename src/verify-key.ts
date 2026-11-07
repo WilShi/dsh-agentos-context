@@ -20,6 +20,7 @@ export interface ModelsRouteConfig {
   apiKeyEnv: string
   distillModel: string
   embeddingBaseUrl: string
+  localEmbeddingCacheDir?: string
 }
 
 interface CredentialsSeam {
@@ -112,7 +113,7 @@ export async function listConfiguredModels(
   distiller: DistillerSeam,
 ) {
   const configured = config.distillModel || null
-  const runtime = { apiKeyEnv: config.apiKeyEnv, embeddingBaseUrl: config.embeddingBaseUrl }
+  const runtime = { apiKeyEnv: config.apiKeyEnv, embeddingBaseUrl: config.embeddingBaseUrl, ...(config.localEmbeddingCacheDir !== undefined ? { localEmbeddingCacheDir: config.localEmbeddingCacheDir } : {}) }
   let key: string | undefined
   try {
     key = (await credentials.resolve(config.apiKeyEnv))?.value

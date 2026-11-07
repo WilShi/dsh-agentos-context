@@ -12,6 +12,7 @@ export interface ModelsResult {
   configured: string | null
   apiKeyEnv?: string
   embeddingBaseUrl?: string
+  localEmbeddingCacheDir?: string
   error?: string
   hint?: string
   applyUrl?: string

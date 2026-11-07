@@ -421,7 +421,7 @@ export function ConfigCard(props: ConfigCardFace) {
           <p className={css.hint}>{t('config.embeddingHint')}</p>
         </div>
 
-        <MemoryRetrievalSettings scope={scope} disabled={!editable || settingsBusy} />
+        <MemoryRetrievalSettings scope={scope} disabled={!editable || settingsBusy} modelsCacheDir={models?.localEmbeddingCacheDir} />
 
         <div className={css.automation}>
           <span className={css.automationTitle}>{t('config.automation')}</span>

@@ -6,14 +6,14 @@ import { t } from './i18n.ts'
 
 type Provider = 'auto' | 'local' | 'openai' | 'gateway' | 'off'
 
-export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: ConfigCardFace['scope']; disabled?: boolean }) {
+export function MemoryRetrievalSettings({ scope, disabled = false, modelsCacheDir }: { scope: ConfigCardFace['scope']; disabled?: boolean; modelsCacheDir?: string }) {
   const snapshot = useSyncExternalStore(listener => scope.subscribe(listener), () => scope.getSnapshot())
   const value = snapshot.value ?? {}
   const current = {
     provider: (value.embeddingProvider ?? 'auto') as Provider,
     baseUrl: String(value.embeddingBaseUrl ?? ''),
     localModel: String(value.localEmbeddingModel ?? 'Xenova/multilingual-e5-small'),
-    cacheDir: String(value.localEmbeddingCacheDir ?? ''),
+    cacheDir: modelsCacheDir ?? String(value.localEmbeddingCacheDir ?? ''),
     allowRemote: value.allowRemoteModels === true,
     allowDownloads: value.allowModelDownloads === true,
     tokenBudget: Number(value.recallTokenBudget ?? 1600),
