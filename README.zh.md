@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 # @wilshi/dsh-agentos-context
 
-> **0.9.1**（包含 0.9.0 全部能力，并修复工具变更写入校验）：默认 BM25/RRF 混合检索、跨会话 working memory、确定性本地捕获、可选本地/OpenAI 嵌入、事实失效、JSONL/Markdown 导入导出、token 预算与检索指标。详见 [0.9.0 发布说明](docs/RELEASE-0.9.0.md)（含 LoCoMo 检索基准与 10k 规模验证）。
+> **0.9.2**（包含 0.9.0 全部能力，并修复工具变更写入校验）：默认 BM25/RRF 混合检索、跨会话 working memory、确定性本地捕获、可选本地/OpenAI 嵌入、事实失效、JSONL/Markdown 导入导出、token 预算与检索指标。详见 [0.9.0 发布说明](docs/RELEASE-0.9.0.md)（含 LoCoMo 检索基准与 10k 规模验证）。
 
 [English](README.md) | 中文
 

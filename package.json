@@ -1,6 +1,6 @@
 {
   "name": "@wilshi/dsh-agentos-context",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "agentOS context — DSH-native, source-backed memory and ontology workspace (OpenContext compatible; community fork)",
   "type": "module",
   "license": "MIT",
@@ -32,7 +32,8 @@
     "docs/CONTRACT.md",
     "docs/IMPLEMENTATION-STATUS.md",
     "docs/RELEASE-0.9.0.md",
-    "docs/RELEASE-0.9.1.md"
+    "docs/RELEASE-0.9.1.md",
+    "docs/RELEASE-0.9.2.md"
   ],
   "engines": {
     "node": ">=22.19.0"

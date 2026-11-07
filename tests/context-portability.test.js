@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {exportMemoriesJsonl,parseMemoryImport,planImport,MEMORY_EXPORT_FORMAT} from '../src/context/portability.js'
 import {createObservability,estimateTokens} from '../src/context/observability.js'
+import {CONTEXT_RPC_ENDPOINTS} from '../src/context/rpc-route.ts'
 import {createContextStore} from '../src/context/store.js'
 import {createContextService} from '../src/context/service.js'
 
@@ -47,6 +48,10 @@ test('service import dry-run is side-effect free and real import writes only the
  assert.equal(store.listMemories({scopeId:'local:attacker'}).length,0)
  const exported=await service.exportMemory({scopeId:'local:target'})
  assert.equal(exported.count,1);assert.match(exported.content,/MEMORY_EXPORT_FORMAT|agentos-context-memory/)
+})
+
+test('portability and invalidation endpoints are registered in the live RPC route list',()=>{
+ for(const endpoint of ['memory/invalidate','memory/export','memory/import','metrics'])assert.ok(CONTEXT_RPC_ENDPOINTS.includes(endpoint))
 })
 
 test('observability reports bounded latency and token metrics without retaining content',()=>{

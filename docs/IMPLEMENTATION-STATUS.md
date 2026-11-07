@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.9.2 (2026-11-07)
+- Register invalidation, portability and metrics endpoints in the actual Connection RPC route list (34 authenticated routes).
+
 ## 0.9.1 (2026-11-07)
 - Strip transport-only sessionId before immutable memory mutation validation; fixes tool revise/retire and covers save/reinforce/transition.
 

@@ -7,7 +7,7 @@ kind: "package-bundle"
 
 # @wilshi/dsh-agentos-context
 
-> **0.9.1** (includes the 0.9.0 feature set plus transport-safe memory mutations): offline BM25/RRF retrieval, cross-session working memory, deterministic local capture, optional local/OpenAI embeddings, fact invalidation, JSONL/Markdown portability, token budgets and retrieval metrics. See the [0.9.0 release notes](docs/RELEASE-0.9.0.md) for the LoCoMo retrieval benchmark and 10k-record verification.
+> **0.9.2** (includes the 0.9.0 feature set plus transport-safe memory mutations): offline BM25/RRF retrieval, cross-session working memory, deterministic local capture, optional local/OpenAI embeddings, fact invalidation, JSONL/Markdown portability, token budgets and retrieval metrics. See the [0.9.0 release notes](docs/RELEASE-0.9.0.md) for the LoCoMo retrieval benchmark and 10k-record verification.
 
 English | [中文](README.zh.md)
 

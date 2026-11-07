@@ -167,7 +167,7 @@ test("real Loader composition mounts the memory capability and disposes its tool
     assert.equal(entry.fiber.config.capturePrompts.get(), false);
     assert.equal(tools.some((tool) => tool.name === "memory_search"), true);
     assert.equal(tools.some((tool) => tool.name === "oc_search"), true);
-    assert.equal(routes.length, 30);
+    assert.equal(routes.length, 34);
     assert.deepEqual(
       commands.map((command) => command.name),
       ["memory", "oc"],
