@@ -12,9 +12,10 @@ async function searchScopes(backend,identity,config,query,signal){
 export function registerRecall(ctx,backend,config,options={}){let disposed=false;const off=ctx.on('agent/pre-step',async(payload,next)=>{
  const decision=await next();if(disposed||payload?.signal?.aborted||decision?.kind!=='enter')return decision;
  const identity=sessionIdentity(payload,config);let prepared=null;
- try{const query=deriveQuery(decision.messages);if(config.recallEnabled!==false&&query){const hits=await searchScopes(backend,identity,config,query,payload?.signal);prepared=formatPreparedContext(hits,config.maxBytes);}}
+ try{const query=deriveQuery(decision.messages);if(config.recallEnabled!==false&&query){const hits=await searchScopes(backend,identity,config,query,payload?.signal);prepared=formatPreparedContext(hits,{maxBytes:config.maxBytes,maxTokens:config.recallTokenBudget??1600,maxItemChars:config.recallItemMaxChars??600,query});}}
  catch(error){ctx.logger.warn('[agentOS context] recall unavailable ('+(error?.code??'RECALL_ERROR')+')');return decision;}
  if(!prepared?.content)return decision;
+ options.observability?.recordInjection?.({items:prepared.items.length,tokens:prepared.contentTokens,truncated:prepared.truncated===true});
  try{const messageId=randomUUID();const usage=options.usage?.plan({sessionId:identity.sessionId,scopeId:identity.scopeId,authorizedScopeIds:identity.authorizedScopeIds,messageId,step:payload?.step,turn:payload?.turn,items:prepared.items,reason:'accepted-query-and-scope-match'});const evidence={id:messageId,role:'user',content:[{type:'text',text:prepared.content}],source:{kind:'agentos-context',form:'recall'}};if(usage?.id)options.usage?.bindMessage?.(usage.id,evidence.id);return{...decision,messages:[...(decision.messages??[]),evidence]};}
  catch(error){ctx.logger.warn('[agentOS context] context preparation skipped ('+(error?.code??'CONTEXT_ERROR')+')');return decision;}
  });return()=>{disposed=true;off();};}

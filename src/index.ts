@@ -56,6 +56,10 @@ export interface Config {
   flushOnCapture?: boolean
   /** Maximum memory records selected for one automatic recall. */
   maxRecallItems?: number
+  /** Approximate token ceiling for one automatic recall evidence block. */
+  recallTokenBudget: Volatile<number>
+  /** Maximum source characters considered for one evidence item excerpt. */
+  recallItemMaxChars: Volatile<number>
   /** Whether completed turns produce automatic summary memories. */
   autoSummarize?: boolean
   /** Whether successful tool results may be captured as memory. */
@@ -66,8 +70,18 @@ export interface Config {
   enableInsights?: boolean
   /** Whether knowledge tools and document routes are registered. */
   enableKnowledge?: boolean
+  /** Embedding implementation selected by the user. */
+  embeddingProvider: Volatile<'auto' | 'local' | 'openai' | 'gateway' | 'off'>
   /** Company embedding gateway base URL. */
   embeddingBaseUrl?: string
+  /** Local Transformers.js model identifier. */
+  localEmbeddingModel: Volatile<string>
+  /** Optional local model cache directory. */
+  localEmbeddingCacheDir?: string
+  /** Explicit consent to send selected text and credentials to remote HTTPS models. */
+  allowRemoteModels: Volatile<boolean>
+  /** Explicit consent to download the selected local model on first use. */
+  allowModelDownloads: Volatile<boolean>
   /** Embedding model identifier sent to the configured gateway. */
   embeddingModel: Volatile<string>
   /** Credential-store reference used by embedding and distillation calls. */

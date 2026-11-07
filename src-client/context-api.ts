@@ -142,9 +142,48 @@ export interface ContextApi {
     semanticErrorCode?: string | null
   }>
   deleteDocuments(scopeId:string,ids:string[],signal?:AbortSignal):Promise<{ deleted:number;requested:number }>
+  exportMemory(
+    scopeId: string,
+    includeLegacy?: boolean,
+    signal?: AbortSignal,
+  ): Promise<{ content: string; count: number; filename: string }>
+  importMemory(
+    input: {
+      scopeId: string
+      content: string
+      strategy?: 'skip' | 'reinforce' | 'revise'
+      dryRun?: boolean
+      maxItems?: number
+    },
+    signal?: AbortSignal,
+  ): Promise<{
+    dryRun: boolean
+    total: number
+    actions?: Array<{ index: number; action: string; existingId?: string; content: string }>
+    counts?: { save: number; reinforce: number; revise: number; skip: number; error: number }
+    errors: Array<{ index?: number; code: string }>
+  }>
+  metrics(signal?: AbortSignal): Promise<{
+    searches: { count: number; zeroHits: number; zeroHitRate: number; hits: number; latencyMs: { p50: number; p95: number; max: number } }
+    channels: Record<string, number>
+    injections: { count: number; items: number; tokens: number; truncated: number; averageTokens: number }
+    captures: Record<string, number>
+    generatedAt: number
+  } | null>
   saveMemory(input: SaveMemory, signal?: AbortSignal): Promise<ContextMemory>
   reviseMemory(
     input: ReviseMemory,
+    signal?: AbortSignal,
+  ): Promise<ContextMemory>
+  invalidateMemory(
+    input: {
+      scopeId: string
+      id: string
+      expectedRevision: number
+      validFrom?: number | null
+      validTo?: number
+      reason: string
+    },
     signal?: AbortSignal,
   ): Promise<ContextMemory>
   transitionMemory(
@@ -372,6 +411,11 @@ export function createContextApi(rpc: ClientConnectionRpc): ContextApi {
       ).deleted,
     reindexDocument: (scopeId,id,signal) => call('document/reindex',{ scopeId,id },signal,true,KNOWLEDGE_JOB_TIMEOUT_MS),
     deleteDocuments: (scopeId,ids,signal) => call('documents/delete',{ scopeId,ids },signal,true),
+    exportMemory: (scopeId, includeLegacy = false, signal) =>
+      call('memory/export', { scopeId, includeLegacy }, signal),
+    importMemory: (input, signal) =>
+      call('memory/import', input, signal, input.dryRun !== true, 120_000),
+    metrics: signal => call('metrics', {}, signal),
     saveMemory: async (input, signal) =>
       (await call<{ item: ContextMemory }>('memory/save', input, signal, true))
         .item,
@@ -379,6 +423,15 @@ export function createContextApi(rpc: ClientConnectionRpc): ContextApi {
       (
         await call<{ item: ContextMemory }>(
           'memory/revise',
+          input,
+          signal,
+          true,
+        )
+      ).item,
+    invalidateMemory: async (input, signal) =>
+      (
+        await call<{ item: ContextMemory }>(
+          'memory/invalidate',
           input,
           signal,
           true,

@@ -172,7 +172,9 @@ try {
       html = await exchangeResponse.text()
     }
     assert.match(html, /<html|<!doctype/i)
-    const chromePath = String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`
+    const chromePath = process.env.CHROME_PATH ?? (os.platform() === 'darwin'
+      ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+      : String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`)
     chrome = spawn(chromePath, [
       '--headless=new', '--enable-webgl', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
       `--remote-debugging-port=${debugPort}`, `--user-data-dir=${chromeData}`,

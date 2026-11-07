@@ -59,8 +59,9 @@ Each step, before you see the user's message, the recall waterfall
 fetches up to \`maxRecallItems\` (default 8) hits from long-term memory
 matching the user's text, formats them into a fenced
 \`<opencontext_evidence>\` block, and appends it to the conversation as a
-plugin-sourced user message. The block is byte-capped to \`maxBytes\`
-(default 8000).
+plugin-sourced user message. The block is capped by \`maxBytes\`
+(default 8000) and \`recallTokenBudget\` (default 1600); each item is a
+query-relevant excerpt rather than an unbounded full prompt.
 
 ## Trust model
 
@@ -71,10 +72,12 @@ Cite the evidence by \`[N]\` index when you draw on it.
 
 ## Auto-capture
 
-User prompts are auto-captured (unless the host sets
-\`OPENCONTEXT_DSH_CAPTURE_PROMPTS=0\`) under
-\`sourceType: "user_input"\`. Don't treat ordinary prompts as
-\`task-outcome\`s.
+Durable human preferences, decisions, facts, plans and outcomes are
+auto-captured (unless the host sets \`OPENCONTEXT_DSH_CAPTURE_PROMPTS=0\`).
+When no distiller is configured, deterministic local extraction skips
+chatter, acknowledgements and unstructured task prompts instead of storing
+raw prompts as short-lived working memory. Full source text remains linked
+to accepted memories. Don't treat ordinary prompts as \`task-outcome\`s.
 
 ## When to use which tool
 

@@ -30,6 +30,7 @@ import type { ModelsResult, OcApi, VerifyKeyResult } from './api.ts'
 import type { ContextApi } from './context-api.ts'
 import { ContextModal } from './ContextModal.tsx'
 import { ContextWorkbench } from './ContextWorkbench.tsx'
+import { MemoryRetrievalSettings } from './MemoryRetrievalSettings.tsx'
 import css from './ConfigCard.module.css'
 import { t } from './i18n.ts'
 
@@ -60,6 +61,8 @@ export interface ConfigCardFace {
 const MODEL_OPTIONS = [
   { id: 'bgem3-embedding', labelKey: 'config.model.bgem3' as const },
   { id: 'qwen3-embedding-06b', labelKey: null },
+  { id: 'text-embedding-3-small', labelKey: null },
+  { id: 'text-embedding-3-large', labelKey: null },
 ]
 
 const DEFAULTS = {
@@ -412,6 +415,8 @@ export function ConfigCard(props: ConfigCardFace) {
           </div>
           <p className={css.hint}>{t('config.embeddingHint')}</p>
         </div>
+
+        <MemoryRetrievalSettings scope={scope} disabled={!editable || settingsBusy} />
 
         <div className={css.automation}>
           <span className={css.automationTitle}>{t('config.automation')}</span>

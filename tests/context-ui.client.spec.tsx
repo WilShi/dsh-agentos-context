@@ -1319,8 +1319,8 @@ describe('native context surfaces', () => {
     ) as HTMLInputElement
     expect(toggle.disabled).toBe(false)
     expect(toggle.checked).toBe(true)
-    expect(host.textContent).toContain('短期本地工作记忆')
-    expect(host.textContent).toContain('168 小时有效')
+    expect(host.textContent).toContain('本地规则只保存明确的偏好、决定、事实与结果')
+    expect(host.textContent).toContain('无结构任务提示不会入库')
     const advanced = [...host.querySelectorAll('button')].find(x =>
       x.textContent?.includes('高级设置'),
     )!

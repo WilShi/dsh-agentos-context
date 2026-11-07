@@ -36,8 +36,9 @@ import { prepareContextDbPath } from "./context/runtime.js";
 import { createContextRpcHandler, safeContextError } from "./context/rpc-service.js";
 import { CONTEXT_RPC_ENDPOINTS, createContextRpcRoute } from "./context/rpc-route.ts";
 import { createDistiller } from "./gateway-distill.ts";
+import { createObservability } from "./context/observability.js";
 import { assertTrustedGatewayBase } from "./gateway-policy.js";
-import { createGatewayEmbeddingProvider } from "./gateway-embedding-provider.ts";
+import { createEmbeddingProvider } from "./embedding-providers.ts";
 import { loadPeer } from "./peers.js";
 import { registerRecall } from "./recall.js";
 import { registerSkill } from "./skill.js";
@@ -87,9 +88,10 @@ export async function apply(ctx, config) {
         `local:${process.cwd()}`,
         `local:${dirname(process.execPath)}`,
     ])];
-    resolved.embeddingBaseUrl = resolved.embeddingBaseUrl ? assertTrustedGatewayBase(resolved.embeddingBaseUrl) : '';
-    if (resolved.distillBaseUrl) resolved.distillBaseUrl = assertTrustedGatewayBase(resolved.distillBaseUrl);
-    const restartOnly = { baseUrl: resolved.baseUrl, enableInsights: resolved.enableInsights, enableKnowledge: resolved.enableKnowledge, apiKeyEnv: resolved.apiKeyEnv, embeddingBaseUrl: resolved.embeddingBaseUrl, distillBaseUrl: resolved.distillBaseUrl };
+    const gatewayOptions = { allowRemote: resolved.allowRemoteModels === true, allowLocal: true };
+    resolved.embeddingBaseUrl = resolved.embeddingBaseUrl ? assertTrustedGatewayBase(resolved.embeddingBaseUrl, process.env, gatewayOptions) : '';
+    if (resolved.distillBaseUrl) resolved.distillBaseUrl = assertTrustedGatewayBase(resolved.distillBaseUrl, process.env, gatewayOptions);
+    const restartOnly = { baseUrl: resolved.baseUrl, enableInsights: resolved.enableInsights, enableKnowledge: resolved.enableKnowledge, apiKeyEnv: resolved.apiKeyEnv };
     // Official 0.2.1 Settings projects this Loader entry's volatile Config fields.
     // The custom page owns presentation, while ConfigEditor owns validation,
     // persistence, revision fencing, and live reference updates.
@@ -111,7 +113,8 @@ export async function apply(ctx, config) {
     // credentials seam, so a saved/rotated key reaches the next embed without
     // a restart. Embedding failures degrade to plain-text memories (the
     // backend never lets an embed error block a write).
-    const embeddingProvider = createGatewayEmbeddingProvider(ctx, resolved);
+    const embeddingProvider = createEmbeddingProvider(ctx, resolved);
+    const observability = createObservability({ capacity: 500 });
     const legacyBackend = createBackend(resolved, { embeddingProvider, credentials: ctx.credentials });
     let contextStore;
     let storeDegraded = false;
@@ -135,7 +138,7 @@ export async function apply(ctx, config) {
             vectorIndex = createContextVectorIndex({ dbPath: resolved.contextDbPath + ".vectors", provider: embeddingProvider, maxRows: VECTOR_MAX_ROWS });
         }
         catch (error) { ctx.logger.warn("[agentOS context] semantic sidecar unavailable; lexical and graph search remain active (" + (error?.code ?? "VECTOR_UNAVAILABLE") + ")"); }
-        contextService = createContextService({ store: contextStore, legacy: legacyBackend, config: resolved, sessions: ctx.sessions, vectorIndex, defaultScope: () => resolved.scopeId || "local:default" });
+        contextService = createContextService({ store: contextStore, legacy: legacyBackend, config: resolved, sessions: ctx.sessions, vectorIndex, observability, defaultScope: () => resolved.scopeId || "local:default" });
         backend = createBackendBridge({ service: contextService, legacy: legacyBackend, defaultScope: () => resolved.scopeId || "local:default", config: resolved });
         usage = createUsageTracker(ctx, contextStore);
     } catch (error) {
@@ -187,7 +190,7 @@ export async function apply(ctx, config) {
     // Capture wraps recall: both observe the downstream-admitted human snapshot,
     // while recall executes before capture writes and cannot echo the current prompt.
     disposers.push(registerCapture(ctx, backend, resolved, { distiller }));
-    disposers.push(registerRecall(ctx, backend, resolved, { usage }));
+    disposers.push(registerRecall(ctx, backend, resolved, { usage, observability }));
     disposers.push(registerTurnEndListener(ctx, backend, resolved));
     disposers.push(registerToolResultListener(ctx, backend, resolved));
     // Skill and command

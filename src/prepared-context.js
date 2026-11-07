@@ -12,10 +12,46 @@ function clip(text,budget){
  return {raw:raw+mark,encoded:out+mark,truncated:true};
 }
 function stamp(value){if(!Number.isFinite(value))return 'unknown';const d=new Date(value);return Number.isFinite(d.getTime())?d.toISOString():'unknown';}
-export function formatPreparedContext(hits,maxBytes){
- const empty=()=>({status:'empty',content:null,contentBytes:0,items:[]});
+export function estimateEvidenceTokens(text){
+ let ascii=0,other=0;for(const char of String(text??'')){const code=char.codePointAt(0);if(code<128)ascii++;else other++;}
+ return Math.max(1,Math.ceil(ascii/4+other*1.15));
+}
+function queryTerms(query){
+ const normalized=String(query??'').normalize('NFKC').toLocaleLowerCase();
+ const terms=new Set(normalized.split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=2&&x.length<=40));
+ for(const run of normalized.match(/[\p{Script=Han}]{2,}/gu)??[]){terms.add(run);for(let i=0;i<run.length-1;i++)terms.add(run.slice(i,i+2));}
+ return [...terms].filter(Boolean).slice(0,32);
+}
+function relevantExcerpt(hit,query,maxChars){
+ const original=String(hit?.metadata?.recallSummary??hit?.metadata?.summary??hit?.content??'').trim();
+ if(original.length<=maxChars)return {text:original,truncated:false};
+ const terms=queryTerms(query);
+ const sentences=original.split(/(?<=[。！？!?；;\.])\s+|\n+/u).map(x=>x.trim()).filter(Boolean);
+ let best=0,bestScore=-1;
+ for(let i=0;i<sentences.length;i++){
+  const text=sentences[i].normalize('NFKC').toLocaleLowerCase();let score=0;
+  for(const term of terms)if(text.includes(term))score+=term.length>3?2:1;
+  if(score>bestScore){bestScore=score;best=i;}
+ }
+ const center=bestScore>0?best:0;
+ let text=sentences[center]??original;
+ if(text.length<maxChars&&center+1<sentences.length)text+=' '+sentences[center+1];
+ if(text.length<maxChars&&center>0)text=sentences[center-1]+' '+text;
+ if(text.length>maxChars){
+  const cap=Math.max(1,maxChars-1);let cut=text.slice(0,cap);
+  if(/[\uD800-\uDBFF]$/u.test(cut))cut=cut.slice(0,-1);
+  text=cut.trimEnd()+' …';
+ }
+ return {text,truncated:text.length<original.length};
+}
+export function formatPreparedContext(hits,maxBytesOrOptions,additional={}){
+ const options=typeof maxBytesOrOptions==='number'?{...additional,maxBytes:maxBytesOrOptions}:{...(maxBytesOrOptions??{})};
+ const maxBytes=Number.isFinite(options.maxBytes)?options.maxBytes:8000;
+ const maxTokens=Number.isFinite(options.maxTokens)?Math.max(0,Math.floor(options.maxTokens)):Number.POSITIVE_INFINITY;
+ const maxItemChars=Number.isFinite(options.maxItemChars)?Math.max(32,Math.floor(options.maxItemChars)):131072;
+ const empty=()=>({status:'empty',content:null,contentBytes:0,contentTokens:0,items:[]});
  const budget=Number.isFinite(maxBytes)?Math.max(0,Math.min(131072,Math.floor(maxBytes))):0;
- if(!budget||!Array.isArray(hits))return empty();
+ if(!budget||maxTokens<16||!Array.isArray(hits))return empty();
  const seen=new Set();
  const candidates=hits.filter(h=>{
   const scopeId=typeof h?.scopeId==='string'&&h.scopeId?h.scopeId:'';const key=scopeId+'\0'+h?.id;
@@ -26,24 +62,25 @@ export function formatPreparedContext(hits,maxBytes){
  const framing=n=>HEADER+'\n\n<opencontext_evidence hits="'+n+'">\n';
  const room=budget-byteLength(framing(candidates.length))-byteLength(FOOTER);
  if(room<=0)return empty();
- const blocks=[],items=[];let used=0,truncated=false;
+ const blocks=[],items=[];let used=0,tokens=estimateEvidenceTokens(framing(candidates.length)+FOOTER),truncated=false;
  for(const hit of candidates){
   const revision=Number.isSafeInteger(hit.revision)&&hit.revision>0?hit.revision:1;
   const scopeId=typeof hit.scopeId==='string'&&hit.scopeId?hit.scopeId:undefined;
   const prefix='['+(items.length+1)+'] id='+escape(JSON.stringify(hit.id))+(scopeId?' scope='+escape(JSON.stringify(scopeId)):'')+' revision='+revision+' ts='+stamp(hit.timestamp??hit.recordedAt)+'\n';
   const separator=blocks.length?'\n\n':'';const remaining=room-used-byteLength(separator+prefix);
   if(remaining<8)break;
-  const text=hit.content.trim().slice(0,131072);
-  if(items.length&&byteLength(escape(text))>remaining)break;
-  const cut=clip(text,remaining);if(!cut.raw.trim())break;
-  const block=separator+prefix+cut.encoded;blocks.push(block);used+=byteLength(block);
-  items.push({id:hit.id,...(scopeId?{scopeId}:{}),revision,content:cut.raw,...(cut.truncated?{truncated:true}:{}),...(hit.legacy===true?{legacy:true}:{}),...(typeof hit.sourceId==='string'?{sourceId:hit.sourceId}:{}),...(typeof hit.kind==='string'?{kind:hit.kind}:{})});
-  truncated ||= cut.truncated||text.length<hit.content.trim().length;
-  if(cut.truncated)break;
+  const selected=relevantExcerpt(hit,options.query,maxItemChars);
+  const cut=clip(selected.text,remaining);if(!cut.raw.trim())continue;
+  const block=separator+prefix+cut.encoded;const blockTokens=estimateEvidenceTokens(block);
+  if(tokens+blockTokens>maxTokens)continue;
+  blocks.push(block);used+=byteLength(block);tokens+=blockTokens;
+  items.push({id:hit.id,...(scopeId?{scopeId}:{}),revision,content:cut.raw,...(cut.truncated||selected.truncated?{truncated:true}:{}),...(hit.legacy===true?{legacy:true}:{}),...(typeof hit.sourceId==='string'?{sourceId:hit.sourceId}:{}),...(typeof hit.kind==='string'?{kind:hit.kind}:{}),estimatedTokens:blockTokens});
+  truncated ||= cut.truncated||selected.truncated;
+  if(items.length>=50)break;
  }
  if(!items.length)return empty();
  const content=framing(items.length)+blocks.join('')+FOOTER;
- return {status:'ready',content,contentBytes:byteLength(content),items,truncated:truncated||items.length<candidates.length};
+ return {status:'ready',content,contentBytes:byteLength(content),contentTokens:estimateEvidenceTokens(content),items,truncated:truncated||items.length<candidates.length};
 }
 export function deriveQuery(messages){
  const rows=humanMessageRows(messages);return (rows.at(-1)?.text??'').slice(0,256);

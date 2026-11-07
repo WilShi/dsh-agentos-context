@@ -15,7 +15,7 @@
  * gateway-embedding-provider，轮换即时生效）；服务缺席时回退 process.env[apiKeyEnv]。
  *
  * distillStructured() 返回经过边界校验的分层候选；distill() 保留旧的
- * string[] 契约。null = 模型输出不可用；capture 安全跳过，不回退保存原文。
+ * string[] 契约。null = 模型输出不可用；capture 走确定性本地提取，不回显保存整段原文。
  */
 
 import { assertTrustedGatewayBase } from './gateway-policy.js'
@@ -27,6 +27,7 @@ export interface DistillConfig {
   distillBaseUrl: string
   distillTimeoutMs: number
   distillMaxTokens: number
+  allowRemoteModels?: boolean
 }
 
 interface CredentialsSeam {
@@ -113,7 +114,7 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
   let chatModelsPromise: Promise<string[]> | undefined
   const credentialRef = config.apiKeyEnv
 
-  const base = () => assertTrustedGatewayBase(config.distillBaseUrl || config.embeddingBaseUrl)
+  const base = () => assertTrustedGatewayBase(config.distillBaseUrl || config.embeddingBaseUrl, process.env, { allowRemote: config.allowRemoteModels === true, allowLocal: true })
 
   async function resolveKey(): Promise<string> {
     const credentials = ctx.credentials ?? ctx.get?.('credentials')

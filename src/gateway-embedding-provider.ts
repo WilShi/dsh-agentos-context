@@ -19,6 +19,7 @@ export interface GatewayEmbeddingConfig {
   apiKeyEnv: string
   embeddingBatchSize: number
   embeddingTimeoutMs: number
+  allowRemoteModels?: boolean
 }
 
 interface CredentialsSeam {
@@ -72,7 +73,7 @@ export function createGatewayEmbeddingProvider(
   }
 
   async function embedBatch(texts: string[]): Promise<number[][]> {
-    const base = assertTrustedGatewayBase(config.embeddingBaseUrl)
+    const base = assertTrustedGatewayBase(config.embeddingBaseUrl, process.env, { allowRemote: config.allowRemoteModels === true, allowLocal: true })
     const key = await resolveKey()
     let response: Response | undefined
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -117,6 +118,7 @@ export function createGatewayEmbeddingProvider(
   }
 
   return {
+    describe: async () => ({ mode: 'gateway', model: config.embeddingModel, baseUrl: config.embeddingBaseUrl, configured: await (async () => { try { await resolveKey(); assertTrustedGatewayBase(config.embeddingBaseUrl, process.env, { allowRemote: config.allowRemoteModels === true, allowLocal: true }); return true } catch { return false } })(), dimensions: dimensions ?? null }),
     getModelName: () => config.embeddingModel,
     getDimensions: () => dimensions,
     // Callers use this cheap capability probe to select lexical fallback

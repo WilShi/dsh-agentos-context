@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {humanMessageRows,sessionIdentity} from './context-origin.js';
 import {containsSecret} from './secrets.js';
+import {extractFallbackMemories} from './fallback-extractor.js';
 export function registerCapture(ctx,backend,config,options={}){
  const distiller=options.distiller??null;let disposed=false,queued=0,tail=Promise.resolve();
  const seen=new Set();const abort=new AbortController();const warnings=new Set();
@@ -23,9 +24,9 @@ export function registerCapture(ctx,backend,config,options={}){
     // Automatic capture never persists or forwards credential-shaped content.
     // The pattern set is conservative; a false positive only skips one capture.
     if(containsSecret(text)){warn('SECRET_REJECTED');continue;}
-    let entries=null,ontology=null;
+    let entries=null,ontology=null,fallbackReason='';
+    const localFallback=()=>extractFallbackMemories(text).map(item=>({...item,distilled:false,localFallback:true,fallbackReason}));
     if(distiller&&config.distillOnCapture){
-     let fallbackReason='';
      try{
       if(typeof distiller.distillEnvelope==='function'){
        const envelope=await distiller.distillEnvelope(text);if(envelope){entries=envelope.memories.filter(x=>x&&typeof x.content==='string'&&x.content.trim()).slice(0,12).map(x=>({content:x.content,kind:x.kind,layer:x.layer,importance:x.importance,distilled:true}));ontology={entities:envelope.entities,relations:envelope.relations};}
@@ -36,18 +37,20 @@ export function registerCapture(ctx,backend,config,options={}){
       }
      }
      catch{warn('DISTILL_UNAVAILABLE');fallbackReason='unavailable';}
-     if(entries===null){if(!fallbackReason)warn('DISTILL_INVALID');fallbackReason=fallbackReason||'invalid';entries=[{content:text,kind:'note',layer:'working',importance:.25,distilled:false,fallbackReason}];}
-    }else entries=[{content:text,distilled:false}];
+     // A successful empty result is an intentional chatter/no-op decision.
+     if(entries===null){if(!fallbackReason)warn('DISTILL_INVALID');fallbackReason=fallbackReason||'invalid';entries=localFallback();}
+    }else entries=localFallback();
     // Distillation can echo a credential the raw-text check did not see
     // (assembled across lines). Drop such entries before they reach storage.
-    if(Array.isArray(entries))entries=entries.filter(entry=>!containsSecret(String(entry?.content??'')));
-    if(!entries.length){warn('SECRET_REJECTED');continue;}
+    const beforeSecretFilter=entries.length;
+    entries=entries.filter(entry=>!containsSecret(String(entry?.content??'')));
+    if(!entries.length){if(beforeSecretFilter)warn('SECRET_REJECTED');continue;}
     let sourceMemoryId=null;
     for(const item of entries){
      if(disposed||abort.signal.aborted)continue;
      const sourceText=item.distilled?text.slice(0,2000):text;
      try{
-      const saved=await backend.captureSource({content:item.content,kind:item.kind,sourceType:item.distilled?'insight':'user_input',metadata:{sessionId,scopeId,sourceMessageId:row.id||null,captureId:row.key,actorRole:item.distilled?'assistant':'human',authorityKind:item.distilled?'derived':'direct-human',sourceActorRole:'human',sourceText,sourceTruncated:sourceText.length<row.text.length,lineageId:'user-message:'+row.key,...(item.distilled?{distilledFrom:'capture'}:{}),...(item.fallbackReason?{distillState:'local-fallback',distillFailure:item.fallbackReason}:{})},scopeId,userId:scopeId},{timeoutMs:config.requestTimeoutMs,signal:abort.signal,captureOrigin:{actorRole:item.distilled?'assistant':'human',kind:item.distilled?'derived-capture':'capture-fallback',sourceActorRole:'human',sourceContent:sourceText,complete:sourceText.length===row.text.length,lineageId:'user-message:'+row.key,layer:item.layer,importance:item.importance}});
+      const saved=await backend.captureSource({content:item.content,kind:item.kind,sourceType:item.distilled?'insight':'user_input',metadata:{sessionId,scopeId,sourceMessageId:row.id||null,captureId:row.key,actorRole:item.distilled?'assistant':'human',authorityKind:item.distilled?'derived':'direct-human',sourceActorRole:'human',sourceText,sourceTruncated:sourceText.length<row.text.length,lineageId:'user-message:'+row.key,...(item.distilled?{distilledFrom:'capture'}:{}),...(item.localFallback?{distillState:'local-fallback',contentKey:item.normalizeKey}:{}),...(item.fallbackReason?{distillFailure:item.fallbackReason}:{})},scopeId,userId:scopeId},{timeoutMs:config.requestTimeoutMs,signal:abort.signal,captureOrigin:{actorRole:item.distilled?'assistant':'human',kind:item.distilled?'derived-capture':'capture-fallback',sourceActorRole:'human',sourceContent:sourceText,complete:sourceText.length===row.text.length,lineageId:'user-message:'+row.key,layer:item.layer,importance:item.importance}});
       if(!sourceMemoryId&&typeof saved?.id==='string')sourceMemoryId=saved.id;
      }catch(error){warn(error?.code??'WRITE_UNAVAILABLE');}
     }

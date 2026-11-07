@@ -9,6 +9,7 @@ import {
 } from './context-ui-helpers.tsx'
 import styles from './Context.module.css'
 import { t } from './i18n.ts'
+import { MemoryPortabilityPanel } from './MemoryPortabilityPanel.tsx'
 export function ContextSettings({
   api,
   scopeId,
@@ -76,6 +77,7 @@ export function ContextSettings({
           {t('settings.hint.managed')}
         </p>
       </section>
+      <MemoryPortabilityPanel api={api} scopeId={scopeId} />
       <section className={styles.panel}>
         <h3 className={styles.sectionTitle}>{t('aria.memoryScope')}</h3>
         <p className={styles.hint}>

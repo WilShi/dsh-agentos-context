@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 # @wilshi/dsh-agentos-context
 
+> **0.9.1**（包含 0.9.0 全部能力，并修复工具变更写入校验）：默认 BM25/RRF 混合检索、跨会话 working memory、确定性本地捕获、可选本地/OpenAI 嵌入、事实失效、JSONL/Markdown 导入导出、token 预算与检索指标。详见 [0.9.0 发布说明](docs/RELEASE-0.9.0.md)（含 LoCoMo 检索基准与 10k 规模验证）。
+
 [English](README.md) | 中文
 
 ## 概述
@@ -48,7 +50,7 @@ RPC 的 `local:`、`run:`、`session:` 等工作区范围保持可用；`user:`�
 
 知识库上传需要显式操作。选择“全部范围”时，知识库视图会聚合当前文档与旧版文档，新上传的文档仍写入共享全局范围。知识库视图可以上传、列出、搜索、检查、重新索引和删除不超过 4 MiB 的文本文件，以及不超过 25 MiB 的 DOCX、XLSX、PPTX、PDF、ODT、ODS、ODP、ODG、RTF 或 EPUB 文件。二进制提取在本地运行，关闭 OCR、附件提取和外部解析服务；索引只接收有界的提取文本与来源信息。索引和搜索分别使用默认 10 分钟和 30 秒的独立时限。
 
-没有嵌入凭据时仍可使用词法检索。配置嵌入后，此包加载本地 SQLite 向量扩展并组合词法与语义结果。基于模型的提炼和嵌入只会把选定文本与配置凭据发送到启动时精确白名单中的端点；远程端点必须使用 HTTPS，明文 HTTP 仅允许回环地址或显式写入 OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES 的端点。
+默认即可使用本地 BM25、相邻短语、图证据与 RRF 混合检索，不要求嵌入凭据。嵌入提供器支持本地 Transformers.js、OpenAI 兼容 /v1/embeddings 与旧企业网关，也可完全关闭；本地向量索引使用 SQLite 向量扩展。模型下载与远程文本发送分别由 allowModelDownloads 和 allowRemoteModels 显式授权；远程端点必须使用 HTTPS，明文 HTTP 仅允许回环地址，旧 OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES 白名单继续兼容。基于模型的提炼和嵌入只发送选定文本与配置凭据，不会随安装自动出网。
 
 ### 图谱、本体与兼容性
 

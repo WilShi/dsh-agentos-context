@@ -86,8 +86,8 @@ test('recall invokes downstream only once even if post-processing fails',async()
 test('capture ignores plugin and unknown-origin messages',async()=>{
  const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async x=>(rows.push(x),{id:'saved'})},config);
  const unknown={id:'unknown',role:'user',content:'not proven to be a human'};
- await handler({agent:{session:{id:'s1',header:{cwd:'C:/actual-project'}}},messages:[plugin('agent notice'),unknown,user('direct human')]},async()=>({kind:'enter',messages:[plugin('agent notice'),unknown,user('direct human')]}));
- assert.equal(rows.length,1);assert.equal(rows[0].content,'direct human');
+ await handler({agent:{session:{id:'s1',header:{cwd:'C:/actual-project'}}},messages:[plugin('agent notice'),unknown,user('我决定使用 PostgreSQL 作为项目数据库。','human-decision')]},async()=>({kind:'enter',messages:[plugin('agent notice'),unknown,user('我决定使用 PostgreSQL 作为项目数据库。','human-decision')]}));
+ assert.equal(rows.length,1);assert.equal(rows[0].content,'我决定使用 PostgreSQL 作为项目数据库。');
  assert.equal(rows[0].userId,'local:C:/actual-project');assert.equal(rows[0].metadata.actorRole,'human');
 });
 test('automatic capture rejects credential-shaped text instead of persisting or forwarding it',async()=>{
@@ -100,7 +100,7 @@ test('automatic capture rejects credential-shaped text instead of persisting or 
  assert.equal(rows.length,0);
  assert.ok(warnings.some(message=>message.includes('SECRET_REJECTED')),JSON.stringify(warnings));
 });
-test('failed configured distillation keeps a short-lived local fallback instead of losing the prompt',async()=>{const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async(x,opts)=>(rows.push({x,opts}),{id:'fallback'})}, {...config,distillOnCapture:true,flushOnCapture:true},{distiller:{distill:async()=>{throw new Error('gateway unavailable')}}});await handler({messages:[user('sensitive-ish text','u1')]},async()=>({kind:'enter',messages:[user('sensitive-ish text','u1')]}));assert.equal(rows.length,1);assert.equal(rows[0].x.content,'sensitive-ish text');assert.equal(rows[0].x.metadata.distillState,'local-fallback');assert.equal(rows[0].x.metadata.distillFailure,'unavailable');assert.equal(rows[0].opts.captureOrigin.kind,'capture-fallback');assert.equal(rows[0].opts.captureOrigin.layer,'working');assert.equal(rows[0].opts.captureOrigin.importance,.25);});
+test('failed configured distillation keeps a structured local fallback instead of losing the prompt',async()=>{const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async(x,opts)=>(rows.push({x,opts}),{id:'fallback'})}, {...config,distillOnCapture:true,flushOnCapture:true},{distiller:{distill:async()=>{throw new Error('gateway unavailable')}}});await handler({messages:[user('我决定使用 PostgreSQL 作为项目数据库。','u1')]},async()=>({kind:'enter',messages:[user('我决定使用 PostgreSQL 作为项目数据库。','u1')]}));assert.equal(rows.length,1);assert.equal(rows[0].x.content,'我决定使用 PostgreSQL 作为项目数据库。');assert.equal(rows[0].x.metadata.distillState,'local-fallback');assert.equal(rows[0].x.metadata.distillFailure,'unavailable');assert.equal(rows[0].opts.captureOrigin.kind,'capture-fallback');assert.equal(rows[0].opts.captureOrigin.layer,'semantic');assert.equal(rows[0].opts.captureOrigin.importance,.8);});
 test('an intentional empty distillation result still skips non-memory chatter',async()=>{const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async x=>rows.push(x)}, {...config,distillOnCapture:true,flushOnCapture:true},{distiller:{distill:async()=>[]}});await handler({messages:[user('hello','u1')]},async()=>({kind:'enter',messages:[user('hello','u1')]}));assert.equal(rows.length,0);});
 test('capture sends model ontology only as source-backed candidates after its memory is saved',async()=>{
  const saved=[],candidates=[];const backend={captureSource:async x=>(saved.push(x),{id:'memory-1'}),captureOntologyCandidates:async x=>candidates.push(x)};
@@ -110,7 +110,7 @@ test('capture sends model ontology only as source-backed candidates after its me
  assert.equal(saved.length,1);assert.equal(saved[0].metadata.sourceText,'Alpha depends on Beta.');
  assert.deepEqual(candidates,[{scopeId:'local:default',sourceMemoryId:'memory-1',entities:[{name:'Alpha',type:'Service',aliases:[]},{name:'Beta',type:'API',aliases:[]}],relations:[{subject:'Alpha',predicate:'depends_on',object:'Beta',quote:'Alpha depends on Beta.'}]}]);
 });
-test('capture persists only messages accepted by downstream policy',async()=>{const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async x=>rows.push(x)},config);await handler({messages:[user('removed','u1'),user('kept','u2')]},async()=>({kind:'enter',messages:[user('kept','u2')]}));assert.deepEqual(rows.map(x=>x.content),['kept']);});
+test('capture persists only messages accepted by downstream policy',async()=>{const rows=[];const {handler}=captureHook(registerCapture,{captureSource:async x=>rows.push(x)},config);await handler({messages:[user('removed','u1'),user('我们决定采用 SQLite。','u2')]},async()=>({kind:'enter',messages:[user('我们决定采用 SQLite。','u2')]}));assert.deepEqual(rows.map(x=>x.content),['我们决定采用 SQLite。']);});
 test('capture does not save a rejected step',async()=>{
  let writes=0;const {handler}=captureHook(registerCapture,{captureSource:async()=>{writes++;}},config);
  await handler({messages:[user('rejected')]},async()=>({kind:'reject'}));assert.equal(writes,0);

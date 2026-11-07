@@ -12,6 +12,8 @@ export interface VerifyKeyConfig {
   embeddingModel: string
   apiKeyEnv: string
   embeddingTimeoutMs: number
+  allowRemoteModels?: boolean
+  embeddingProvider?: string
 }
 
 export interface ModelsRouteConfig {
@@ -35,9 +37,11 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
-function gateway(base: string): string {
+function gateway(base: string, config: VerifyKeyConfig): string {
   try {
-    return `${assertTrustedGatewayBase(base)}/bge/embeddings`
+    const trusted = assertTrustedGatewayBase(base, process.env, { allowRemote: config.allowRemoteModels === true, allowLocal: true })
+    if (config.embeddingProvider === 'openai') return trusted.endsWith('/v1') ? trusted + '/embeddings' : trusted + '/v1/embeddings'
+    return trusted + '/bge/embeddings'
   } catch {
     throw invalid()
   }
@@ -71,7 +75,7 @@ export async function verifyDraftKey(
     const signal = caller === undefined
       ? AbortSignal.timeout(config.embeddingTimeoutMs)
       : AbortSignal.any([caller, AbortSignal.timeout(config.embeddingTimeoutMs)])
-    const response = await fetcher(gateway(config.embeddingBaseUrl), {
+    const response = await fetcher(gateway(config.embeddingBaseUrl, config), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({ model: config.embeddingModel, input: ['.'] }),

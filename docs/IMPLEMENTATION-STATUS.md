@@ -1,5 +1,16 @@
 # agentOS context Implementation Status
 
+## 0.9.1 (2026-11-07)
+- Strip transport-only sessionId before immutable memory mutation validation; fixes tool revise/retire and covers save/reinforce/transition.
+
+## 0.9.0 (2026-11-07)
+- Offline BM25/RRF hybrid retrieval with cached scope indexes, phrase/stem features, temporal validity and MMR; cross-session workspace working memory.
+- Deterministic local capture with noise rejection and durable layer/kind classification; no raw-prompt fallback by default.
+- Configurable auto/local/openai/gateway/off embedding providers with explicit download and remote-egress consent.
+- Fact invalidation revisions, versioned JSONL export, JSONL/JSON/Markdown import with dry-run and conflict strategies.
+- Token-budgeted relevant evidence excerpts and bounded content-free retrieval/injection telemetry.
+- Workbench provider settings, import/export and metrics surfaces. See docs/RELEASE-0.9.0.md for exact verification evidence and limits.
+
 ## Implemented in the isolated package
 - Visible rename to agentOS context while retaining OpenContext storage/tool compatibility.
 - Persistent sidecar store with immutable source, memory, entity, relation, change and usage records.

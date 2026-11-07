@@ -7,6 +7,8 @@ kind: "package-bundle"
 
 # @wilshi/dsh-agentos-context
 
+> **0.9.1** (includes the 0.9.0 feature set plus transport-safe memory mutations): offline BM25/RRF retrieval, cross-session working memory, deterministic local capture, optional local/OpenAI embeddings, fact invalidation, JSONL/Markdown portability, token budgets and retrieval metrics. See the [0.9.0 release notes](docs/RELEASE-0.9.0.md) for the LoCoMo retrieval benchmark and 10k-record verification.
+
 English | [中文](README.zh.md)
 
 ## Summary
@@ -50,7 +52,7 @@ Searching the compact conversation Memory view is executed by every underlying s
 
 Knowledge uploads are explicit. With All scopes selected, the Knowledge view aggregates current and legacy documents while new uploads continue to enter the shared global scope. It can upload, list, search, inspect, reindex and delete text files up to 4 MiB and DOCX, XLSX, PPTX, PDF, ODT, ODS, ODP, ODG, RTF or EPUB files up to 25 MiB. Binary extraction runs locally with OCR, attachment extraction and external parser services disabled; only bounded extracted text and source metadata enter the index. Indexing and search use separate default deadlines of 10 minutes and 30 seconds.
 
-Lexical retrieval remains available without embedding credentials. When embeddings are configured, the package loads the local SQLite vector extension and combines lexical and semantic results. Model-backed distillation and embedding send selected text and the configured credential only to endpoints in the startup allowlist; remote endpoints must use HTTPS, while plain HTTP is allowed only for loopback addresses or endpoints explicitly listed in OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES.
+Local BM25, adjacent-phrase, graph-evidence and RRF hybrid retrieval work without embedding credentials. Providers include optional Transformers.js local embeddings, OpenAI-compatible /v1/embeddings and the legacy enterprise gateway; embeddings can also be disabled entirely. The SQLite vector extension combines lexical and semantic results. Model downloads and remote text egress are separately controlled by allowModelDownloads and allowRemoteModels. Remote endpoints must use HTTPS, plain HTTP is limited to loopback, and the legacy OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES allowlist remains compatible. Installation itself never triggers model traffic.
 
 ### Graph, ontology and compatibility
 

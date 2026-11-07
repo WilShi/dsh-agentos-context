@@ -1,0 +1,95 @@
+import {createGatewayEmbeddingProvider} from './gateway-embedding-provider.ts'
+import {assertTrustedGatewayBase,isLoopbackGateway} from './gateway-policy.js'
+
+interface CredentialsSeam { resolve(ref:string):Promise<{value:string}|undefined> }
+interface ProviderContext { credentials?:CredentialsSeam; get?(name:'credentials'):CredentialsSeam|undefined }
+interface ProviderOptions { fetcher?:typeof fetch; transformersLoader?:()=>Promise<any> }
+const RETRY=new Set([408,425,429,500,502,503,504])
+const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
+function endpoint(base:string){
+ if(base.endsWith('/embeddings'))return base
+ return base.endsWith('/v1')?base+'/embeddings':base+'/v1/embeddings'
+}
+function unavailable(mode:string,code:string,message:string){
+ let lastError={code,message}
+ return{
+  getModelName:()=>mode,getDimensions:()=>undefined,isConfigured:async()=>false,
+  describe:async()=>({mode,configured:false,dimensions:null,lastError}),
+  embedQuery:async()=>{throw Object.assign(new Error(message),{code})},
+  embedDocuments:async()=>{throw Object.assign(new Error(message),{code})},
+  markAvailable(){lastError=undefined as any},
+ }
+}
+
+function createOpenAiProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
+ const fetcher=options.fetcher??fetch;let dimensions:number|undefined,lastError:any
+ const readKey=async()=>{const credentials=ctx.credentials??ctx.get?.('credentials');return credentials!==undefined?(await credentials.resolve(config.apiKeyEnv))?.value:process.env[config.apiKeyEnv]}
+ const base=()=>assertTrustedGatewayBase(config.embeddingBaseUrl,process.env,{allowRemote:config.allowRemoteModels===true,allowLocal:true})
+ async function embedBatch(texts:string[]){
+  const url=endpoint(base()),key=await readKey(),local=isLoopbackGateway(config.embeddingBaseUrl)
+  if(!local&&(!key||!key.length))throw Object.assign(new Error('未配置模型网关密钥'),{code:'EMBEDDING_KEY_MISSING'})
+  let response:Response|undefined
+  for(let attempt=1;attempt<=3;attempt++){
+   try{
+    response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},body:JSON.stringify({model:config.embeddingModel,input:texts}),signal:AbortSignal.timeout(config.embeddingTimeoutMs??15000),redirect:'error'})
+    if(response.ok)break
+    if(!RETRY.has(response.status)||attempt===3)throw Object.assign(new Error('embedding 网关异常（HTTP '+response.status+'）'),{code:'EMBEDDING_UPSTREAM'})
+   }catch(error:any){if(attempt===3)throw error}
+   await sleep(150*attempt)
+  }
+  if(!response?.ok)throw Object.assign(new Error('embedding 网关暂时无法连接'),{code:'EMBEDDING_UPSTREAM'})
+  const data=await response.json() as {data?:{embedding:number[];index?:number}[]}
+  if(!Array.isArray(data.data))throw Object.assign(new Error('embedding 响应格式无效'),{code:'EMBEDDING_UPSTREAM'})
+  const rows=data.data.slice().sort((a,b)=>(a.index??0)-(b.index??0)).map(row=>row.embedding)
+  if(rows.length!==texts.length||rows.some(row=>!Array.isArray(row)||!row.length||row.length>4096||row.some(x=>typeof x!=='number'||!Number.isFinite(x))))throw Object.assign(new Error('embedding 维度或内容无效'),{code:'EMBEDDING_UPSTREAM'})
+  dimensions=rows[0]?.length??dimensions;lastError=undefined;return rows
+ }
+ return{
+  getModelName:()=>config.embeddingModel,getDimensions:()=>dimensions,
+  isConfigured:async()=>{try{base();const key=await readKey();return isLoopbackGateway(config.embeddingBaseUrl)||!!key?.length}catch{return false}},
+  describe:async()=>({mode:'openai',model:config.embeddingModel,baseUrl:config.embeddingBaseUrl,configured:await (async()=>{try{base();const key=await readKey();return isLoopbackGateway(config.embeddingBaseUrl)||!!key?.length}catch{return false}})(),dimensions:dimensions??null,lastError}),
+  embedQuery:async(text:string)=>(await embedBatch([String(text).slice(0,2000)]))[0],
+  embedDocuments:async(texts:string[])=>{const out:number[][]=[];for(let i=0;i<texts.length;i+=Math.max(1,config.embeddingBatchSize??10)){try{out.push(...await embedBatch(texts.slice(i,i+Math.max(1,config.embeddingBatchSize??10)).map(x=>String(x).slice(0,8000))))}catch(error){lastError=error;throw error}}return out},
+ }
+}
+
+function createLocalProvider(config:any,options:ProviderOptions={}){
+ let pipePromise:Promise<any>|undefined,dimensions:number|undefined,lastError:any
+ const model=config.localEmbeddingModel||'Xenova/multilingual-e5-small'
+ const loader=options.transformersLoader??(()=>import('@huggingface/transformers'))
+ const getPipe=()=>pipePromise??=(async()=>{
+  try{
+   const lib=await loader();const env=lib.env
+   if(env){env.allowRemoteModels=config.allowModelDownloads===true;env.allowLocalModels=true;if(config.localEmbeddingCacheDir)env.cacheDir=config.localEmbeddingCacheDir}
+   return await lib.pipeline('feature-extraction',model,{quantized:true})
+  }catch(error:any){lastError={code:'LOCAL_EMBEDDING_UNAVAILABLE',message:'本地嵌入不可用：请安装 @huggingface/transformers，并按需允许模型下载。',cause:error?.message};pipePromise=undefined;throw error}
+ })()
+ async function embed(texts:string[],query:boolean){
+  const pipe=await getPipe(),out:number[][]=[]
+  for(let i=0;i<texts.length;i+=Math.max(1,config.embeddingBatchSize??10)){
+   const batch=texts.slice(i,i+Math.max(1,config.embeddingBatchSize??10)).map(text=>(query?'query: ':'passage: ')+String(text).slice(0,2000))
+   const tensor=await pipe(batch,{padding:true,truncation:true,pooling:'mean',normalize:true})
+   const rows=tensor.tolist() as number[][]
+   if(rows.length!==batch.length||rows.some(row=>!Array.isArray(row)||!row.length))throw Object.assign(new Error('本地嵌入输出无效'),{code:'LOCAL_EMBEDDING_UNAVAILABLE'})
+   out.push(...rows)
+  }
+  dimensions=out[0]?.length??dimensions;lastError=undefined;return out
+ }
+ return{
+  getModelName:()=> 'local:'+model,getDimensions:()=>dimensions,
+  isConfigured:async()=>{try{await loader();return true}catch{return false}},
+  describe:async()=>({mode:'local',model,configured:await (async()=>{try{await loader();return true}catch{return false}})(),dimensions:dimensions??null,downloadAllowed:config.allowModelDownloads===true,lastError}),
+  embedQuery:async(text:string)=>(await embed([text],true))[0],
+  embedDocuments:async(texts:string[])=>embed(texts,false),
+ }
+}
+
+export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
+ const mode=['auto','local','openai','gateway','off'].includes(config.embeddingProvider)?config.embeddingProvider:'auto'
+ if(mode==='off')return unavailable('off','EMBEDDING_DISABLED','语义嵌入已关闭；BM25 与图检索仍可用。')
+ if(mode==='local'||(mode==='auto'&&!config.embeddingBaseUrl))return createLocalProvider(config,options)
+ if(mode==='openai')return createOpenAiProvider(ctx,config,options)
+ if(mode==='gateway'||mode==='auto')return createGatewayEmbeddingProvider(ctx,config,{fetcher:options.fetcher})
+ return unavailable(mode,'EMBEDDING_DISABLED','未知嵌入提供器。')
+}
+export type AgentosEmbeddingProvider=ReturnType<typeof createEmbeddingProvider>

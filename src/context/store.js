@@ -238,6 +238,29 @@ export function createContextStore(options) {
       if (query) { conditions.push('instr(lower(r.content),lower(?))>0'); params.push(query); }
       return latestRecords(db, 'memory', scopeId, { ...v.timeFilter(data), conditions: conditions.join(' AND '), params, limit: v.limit(data.limit) });
     },
+    listRetrievalMemories(input) {
+      const data = v.objectInput(input, ['scopeId', 'knownAt', 'validAt', 'limit']);
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      const at = data.knownAt === undefined ? v.timestamp(now(), 'now') : v.timestamp(data.knownAt, 'knownAt');
+      return latestRecords(db, 'memory', scopeId, {
+        ...v.timeFilter(data),
+        conditions: "r.lifecycle='active' AND (r.expires_at IS NULL OR r.expires_at>?)",
+        params: [at],
+        limit: v.limit(data.limit, 10000, 20000),
+      });
+    },
+    findExactMemories(input) {
+      const data = v.objectInput(input, ['scopeId', 'content', 'lifecycle', 'limit']);
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      const content = v.text(data.content);
+      const lifecycle = data.lifecycle === undefined ? 'active' : v.enumeration(data.lifecycle, LIFECYCLES, 'lifecycle');
+      const at = v.timestamp(now(), 'now');
+      return latestRecords(db, 'memory', scopeId, {
+        conditions: "r.lifecycle=? AND r.content=? AND (r.expires_at IS NULL OR r.expires_at>?)",
+        params: [lifecycle, content, at],
+        limit: v.limit(data.limit, 20, 100),
+      });
+    },
     searchMemories(input) {
       const data = v.objectInput(input, ['scopeId', 'queries', 'lifecycle', 'limit']);
       const scopeId = v.identifier(data.scopeId, 'scopeId');
@@ -275,6 +298,26 @@ export function createContextStore(options) {
       const m = { ...previous, content, kind, ...validity, ...placement, source, sourceId: source.id, recordedAt: at, revision: previous.revision + 1 };
       insertMemory(m, mentions(previous));
       audit(scopeId, 'memory.revise', id, m.revision, reason, at);
+      return m;
+    },
+    invalidateMemory(input) {
+      const data = v.objectInput(input, ['scopeId', 'id', 'expectedRevision', 'validFrom', 'validTo', 'actorRole', 'reason']);
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      const id = v.identifier(data.id);
+      const expected = v.integer(data.expectedRevision, 'expectedRevision', 1);
+      const previous = required(revisionAt(db, 'memory', scopeId, id));
+      changed(expected, previous.revision);
+      if (previous.lifecycle === 'retired') fail('INVALID_TRANSITION');
+      const validFrom = data.validFrom === undefined ? (previous.validFrom ?? previous.recordedAt) : v.timestamp(data.validFrom, 'validFrom');
+      const validTo = v.timestamp(data.validTo, 'validTo');
+      if (validTo <= validFrom) fail('INVALID_INPUT', 'validTo');
+      const actorRole = data.actorRole === undefined ? 'unknown' : v.enumeration(data.actorRole, ACTOR_ROLES, 'actorRole');
+      const reason = data.reason === undefined ? 'Fact validity interval closed.' : v.text(data.reason, 'reason', 4000);
+      const at = stamp();
+      const source = insertSource(scopeId, { content: previous.content, kind: 'invalidation', actorRole, complete: true, lineageId: previous.source.lineageId ?? previous.sourceId }, at);
+      const m = { ...previous, validFrom, validTo, source, sourceId: source.id, recordedAt: at, revision: previous.revision + 1 };
+      insertMemory(m, mentions(previous));
+      audit(scopeId, 'memory.invalidate', id, m.revision, reason, at);
       return m;
     },
     transitionMemory(input) {
@@ -486,7 +529,7 @@ export function createContextStore(options) {
       if (!Array.isArray(data.items) || data.items.length === 0 || data.items.length > v.LIMITS.items) fail('INVALID_INPUT', 'items');
       const seen = new Set();
       const items = data.items.map(value => {
-        const item = v.objectInput(value, ['id', 'scopeId', 'revision', 'content', 'sourceId', 'kind', 'truncated', 'legacy'], 'items');
+        const item = v.objectInput(value, ['id', 'scopeId', 'revision', 'content', 'sourceId', 'kind', 'truncated', 'legacy', 'estimatedTokens'], 'items');
         v.identifier(item.id); v.integer(item.revision, 'revision', 1); v.text(item.content);
         const itemScopeId = item.scopeId === undefined ? scopeId : v.identifier(item.scopeId, 'scopeId');
         if (!authorizedScopeIds.has(itemScopeId)) fail('INVALID_REFERENCE');
@@ -497,6 +540,7 @@ export function createContextStore(options) {
         if (item.kind !== undefined) v.enumeration(item.kind, MEMORY_KINDS, 'kind');
         if (item.truncated !== undefined) v.boolean(item.truncated, 'truncated');
         if (item.legacy !== undefined) v.boolean(item.legacy, 'legacy');
+        if (item.estimatedTokens !== undefined) v.finiteNumber(item.estimatedTokens, 'estimatedTokens', 0, 1000000);
         return itemScopeId === scopeId && item.scopeId === undefined ? item : { ...item, scopeId: itemScopeId };
       });
       const normalized = { id, sessionId, scopeId, phase: 'planned', items };
@@ -601,7 +645,7 @@ export function createContextStore(options) {
     getUsagePolicy(sessionId) { return policy(v.identifier(sessionId, 'sessionId')); },
   };
 
-  const writes = new Set(['saveMemory', 'importLegacy', 'reviseMemory', 'transitionMemory', 'reinforceMemory', 'expireMemories', 'retireMemory', 'createEntity', 'mergeEntities', 'createRelation', 'reviewRelation', 'recordUsage', 'updateUsage', 'setUsagePolicy']);
+  const writes = new Set(['saveMemory', 'importLegacy', 'reviseMemory', 'invalidateMemory', 'transitionMemory', 'reinforceMemory', 'expireMemories', 'retireMemory', 'createEntity', 'mergeEntities', 'createRelation', 'reviewRelation', 'recordUsage', 'updateUsage', 'setUsagePolicy']);
   const api = {};
   for (const [name, method] of Object.entries(methods)) api[name] = (...args) => {
     db.check();

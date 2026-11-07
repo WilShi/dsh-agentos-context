@@ -70,14 +70,22 @@ export const ConfigSchema = z.object({
     capturePrompts: z.boolean().default(true).volatile(),
     flushOnCapture: z.boolean().default(false),
     maxRecallItems: z.number().default(8),
+    recallTokenBudget: z.natural().default(1600).volatile(),
+    recallItemMaxChars: z.natural().default(600).volatile(),
     autoSummarize: z.boolean().default(false),
     captureToolResults: z.boolean().default(false),
     captureToolOutcomes: z.boolean().default(true),
     enableInsights: z.boolean().default(true),
     enableKnowledge: z.boolean().default(true),
+    /** Embedding provider: auto/local/openai/gateway/off. */
+    embeddingProvider: z.string().default("auto").volatile(),
     /** model gateway embedding (see docs/plans/2026-08-31 design §5.4). */
-    embeddingBaseUrl: z.string().default(""),
+    embeddingBaseUrl: z.string().default("").volatile(),
     embeddingModel: z.string().default("bgem3-embedding").volatile(),
+    localEmbeddingModel: z.string().default("Xenova/multilingual-e5-small").volatile(),
+    localEmbeddingCacheDir: z.string().default(""),
+    allowRemoteModels: z.boolean().default(false).volatile(),
+    allowModelDownloads: z.boolean().default(false).volatile(),
     apiKeyEnv: z.string().role("credential-ref").default("AGENTOS_CONTEXT_API_KEY"),
     embeddingBatchSize: z.natural().default(10),
     embeddingTimeoutMs: z.natural().default(15000),
@@ -192,6 +200,27 @@ export function resolveConfig(patchConfig) {
     const envEnableKnowledge = envBool("OPENCONTEXT_DSH_ENABLE_KNOWLEDGE");
     if (envEnableKnowledge !== undefined)
         fromEnv.enableKnowledge = envEnableKnowledge;
+    const envEmbeddingProvider = envString("OPENCONTEXT_DSH_EMBEDDING_PROVIDER");
+    if (envEmbeddingProvider !== undefined)
+        fromEnv.embeddingProvider = envEmbeddingProvider;
+    const envLocalEmbeddingModel = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_MODEL");
+    if (envLocalEmbeddingModel !== undefined)
+        fromEnv.localEmbeddingModel = envLocalEmbeddingModel;
+    const envLocalEmbeddingCacheDir = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_CACHE_DIR");
+    if (envLocalEmbeddingCacheDir !== undefined)
+        fromEnv.localEmbeddingCacheDir = envLocalEmbeddingCacheDir;
+    const envAllowRemoteModels = envBool("AGENTOS_CONTEXT_ALLOW_REMOTE_MODELS");
+    if (envAllowRemoteModels !== undefined)
+        fromEnv.allowRemoteModels = envAllowRemoteModels;
+    const envAllowModelDownloads = envBool("AGENTOS_CONTEXT_ALLOW_MODEL_DOWNLOADS");
+    if (envAllowModelDownloads !== undefined)
+        fromEnv.allowModelDownloads = envAllowModelDownloads;
+    const envRecallTokenBudget = envNumber("OPENCONTEXT_DSH_RECALL_TOKEN_BUDGET");
+    if (envRecallTokenBudget !== undefined)
+        fromEnv.recallTokenBudget = envRecallTokenBudget;
+    const envRecallItemMaxChars = envNumber("OPENCONTEXT_DSH_RECALL_ITEM_MAX_CHARS");
+    if (envRecallItemMaxChars !== undefined)
+        fromEnv.recallItemMaxChars = envRecallItemMaxChars;
     const envEmbeddingBaseUrl = envString("OPENCONTEXT_DSH_EMBEDDING_BASE_URL");
     if (envEmbeddingBaseUrl !== undefined)
         fromEnv.embeddingBaseUrl = envEmbeddingBaseUrl;
@@ -258,12 +287,19 @@ export function resolveConfig(patchConfig) {
         capturePrompts: patchConfig?.capturePrompts ?? fromEnv.capturePrompts ?? true,
         flushOnCapture: patchConfig?.flushOnCapture ?? fromEnv.flushOnCapture ?? false,
         maxRecallItems: patchConfig?.maxRecallItems ?? fromEnv.maxRecallItems ?? 8,
+        recallTokenBudget: patchConfig?.recallTokenBudget ?? fromEnv.recallTokenBudget ?? 1600,
+        recallItemMaxChars: patchConfig?.recallItemMaxChars ?? fromEnv.recallItemMaxChars ?? 600,
         autoSummarize: patchConfig?.autoSummarize ?? fromEnv.autoSummarize ?? false,
         captureToolResults: patchConfig?.captureToolResults ?? fromEnv.captureToolResults ?? false,
         captureToolOutcomes: patchConfig?.captureToolOutcomes ?? fromEnv.captureToolOutcomes ?? true,
         enableInsights: patchConfig?.enableInsights ?? fromEnv.enableInsights ?? true,
         enableKnowledge: patchConfig?.enableKnowledge ?? fromEnv.enableKnowledge ?? true,
+        embeddingProvider: patchConfig?.embeddingProvider ?? fromEnv.embeddingProvider ?? "auto",
         embeddingBaseUrl: patchConfig?.embeddingBaseUrl ?? fromEnv.embeddingBaseUrl ?? "",
+        localEmbeddingModel: patchConfig?.localEmbeddingModel ?? fromEnv.localEmbeddingModel ?? "Xenova/multilingual-e5-small",
+        localEmbeddingCacheDir: patchConfig?.localEmbeddingCacheDir ?? fromEnv.localEmbeddingCacheDir ?? "",
+        allowRemoteModels: patchConfig?.allowRemoteModels ?? fromEnv.allowRemoteModels ?? false,
+        allowModelDownloads: patchConfig?.allowModelDownloads ?? fromEnv.allowModelDownloads ?? false,
         embeddingModel: patchConfig?.embeddingModel ?? fromEnv.embeddingModel ?? "bgem3-embedding",
         apiKeyEnv: patchConfig?.apiKeyEnv ?? fromEnv.apiKeyEnv ?? "AGENTOS_CONTEXT_API_KEY",
         embeddingBatchSize: patchConfig?.embeddingBatchSize ?? fromEnv.embeddingBatchSize ?? 10,
@@ -298,6 +334,9 @@ export function resolveConfig(patchConfig) {
     // (any similarity >= skip is already a skip), so pin revise down to skip.
     if (merged.dedupReviseThreshold > merged.dedupSkipThreshold)
         merged.dedupReviseThreshold = merged.dedupSkipThreshold;
+    if (!['auto','local','openai','gateway','off'].includes(merged.embeddingProvider)) merged.embeddingProvider = 'auto';
+    merged.recallTokenBudget = Math.max(200, Math.min(8000, Math.trunc(merged.recallTokenBudget)));
+    merged.recallItemMaxChars = Math.max(100, Math.min(4000, Math.trunc(merged.recallItemMaxChars)));
     merged.workingMemoryHours = Math.max(1, Math.min(168, Math.trunc(merged.workingMemoryHours)));
     merged.episodicMemoryDays = Math.max(1, Math.min(3650, Math.trunc(merged.episodicMemoryDays)));
     merged.knowledgeUploadTimeoutMs = Math.max(15000, Math.min(1800000, Math.trunc(merged.knowledgeUploadTimeoutMs)));

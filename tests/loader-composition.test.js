@@ -155,7 +155,7 @@ test("real Loader composition mounts the memory capability and disposes its tool
     assert.equal(initial.value.capturePrompts, true);
     await access(join(root, "settings.yaml.imported"));
     assert.equal(Object.hasOwn(initial.value, "apiKeyEnv"), false);
-    assert.equal(Object.hasOwn(initial.value, "embeddingBaseUrl"), false);
+    assert.equal(initial.value.embeddingBaseUrl, "");
     await context.settings.mutate("dsh-opencontext", [
       { op: "set", path: ["capturePrompts"], value: false },
       { op: "set", path: ["workingMemoryHours"], value: 36 },

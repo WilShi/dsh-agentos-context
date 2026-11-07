@@ -13,11 +13,15 @@ async function describeEmbedding(ctx, config, embeddingProvider) {
     catch {
         keyConfigured = null;
     }
+    const details = typeof embeddingProvider.describe === 'function' ? await embeddingProvider.describe() : undefined;
     return {
+        mode: details?.mode,
+        configured: details?.configured ?? keyConfigured,
         model: embeddingProvider.getModelName(),
         // undefined until the first successful embed teaches the true width
         dimensions: embeddingProvider.getDimensions() ?? null,
         keyConfigured,
+        ...(details?.lastError?.code ? { lastErrorCode: details.lastError.code } : {}),
     };
 }
 async function handleDoctor(ctx, backend, config, embeddingProvider) {
