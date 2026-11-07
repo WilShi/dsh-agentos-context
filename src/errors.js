@@ -1,5 +1,5 @@
 /**
- * Error taxonomy for dsh-opencontext.
+ * Error taxonomy for agentos-context.
  *
  * Every tool and the recall/capture waterfall report failures as
  * `{ ok: false, code: ..., message: ... }` — never throw to the model.

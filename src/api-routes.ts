@@ -4,7 +4,7 @@
  * production it MUST add the same-origin/CSRF checks used by
  * context/routes.js (HOST-REVIEW L3).
  *
- * /opencontext-api data routes — UI 数据通路（M3 列表/M4 图谱共用）+ M1 E2E 驱动面。
+ * /agentos-api data routes — UI 数据通路（M3 列表/M4 图谱共用）+ M1 E2E 驱动面。
  *
  * Prefix router on the loopback webServer（webServer.register kind:'prefix'）。
  * 业务结果一律 200 JSON（{ok:true,...} | {ok:false,code,hint}）；
@@ -14,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { createContextHandler } from './context/routes.js'
 
-const ROUTE_PREFIX = '/opencontext-api'
+const ROUTE_PREFIX = '/agentos-api'
 const MAX_BODY_BYTES = 2 * 1024 * 1024
 
 interface Backend {
@@ -280,7 +280,7 @@ export function createApiRoutesHandler(deps: { backend: Backend; graphSource?: G
 /** Cordis sub-plugin: index.js does `ctx.plugin(createApiRoutesPlugin({backend, graphSource}))`. */
 export function createApiRoutesPlugin(deps: { backend: Backend; graphSource?: GraphSource; contextService?: object }) {
   return {
-    name: 'dsh-opencontext-api-routes',
+    name: 'agentos-context-api-routes',
     inject: ['webServer'],
     apply(ctx: ApiRouteContext) {
       const handler = createApiRoutesHandler(deps)
@@ -288,7 +288,7 @@ export function createApiRoutesPlugin(deps: { backend: Backend; graphSource?: Gr
         kind: 'prefix' as const,
         path: ROUTE_PREFIX,
         handler,
-      }), 'dsh-opencontext: api routes')
+      }), 'agentos-context: api routes')
     },
   }
 }

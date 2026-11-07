@@ -59,7 +59,7 @@ for (const [name, range] of Object.entries(archived.peerDependencies ?? {})) {
 }
 if (archived.peerDependencies?.['@deepseek-ai/cordis'] !== '^4.0.5') fail('cordis-peer-range');
 if (archived.peerDependencies?.['@deepseek-ai/dsh-tools'] !== '^0.2.1-rc.5') fail('dsh-tools-peer-range');
-for (const name of ['officeparser', '@melandlabs/opencontext']) {
+for (const name of ['@melandlabs/opencontext']) {
   if (archived.peerDependencies?.[name] === undefined) fail('missing-optional-peer:' + name);
   if (archived.peerDependenciesMeta?.[name]?.optional !== true) fail('optional-peer-not-marked:' + name);
   if (archived.dependencies?.[name] !== undefined) fail('optional-peer-in-dependencies:' + name);
@@ -80,8 +80,8 @@ const host = textOf('package/lib/index.js');
 const client = textOf('package/lib/client.js');
 if (!host.includes('dsh-agentos-context')) fail('host-name');
 if (!client.includes('id: "' + pkg.name + '"')) fail('client-module-id');
-if (!client.includes('dsh-opencontext') || !client.includes('agentos-context/v1/')) fail('compat-identifiers');
-if (!host.includes('memory_search') || !host.includes('oc_search')) fail('memory-tools');
+if (!client.includes('agentos-context') || !client.includes('agentos-context/v1/')) fail('compat-identifiers');
+if (!host.includes('memory_search')) fail('memory-tools');
 if (!host.includes('import("officeparser/slim")')) fail('document-parser-runtime-dependency');
 if (!host.includes('OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES') || !host.includes('UNTRUSTED_GATEWAY')) fail('gateway-policy-missing');
 if (!client.includes('data-context-point-cloud') || !client.includes('WebGLRenderer')) fail('graph-3d-bundle');

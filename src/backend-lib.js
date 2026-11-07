@@ -253,7 +253,7 @@ export function createLibBackend(config, options = {}) {
             metadata: {
                 ...(input.metadata ?? {}),
                 sourceType: input.sourceType ?? "user_request",
-                origin: "dsh-opencontext",
+                origin: "agentos-context",
             },
             createdAt: ts,
         };
@@ -271,7 +271,7 @@ export function createLibBackend(config, options = {}) {
             }
             catch (error) {
                 // embedding 失败不阻塞记忆写入（密钥未配/网关抖动时退化为纯文本记忆）
-                console.warn("[dsh-opencontext] embed on remember failed:", error?.code ?? error);
+                console.warn("[agentos-context] embed on remember failed:", error?.code ?? error);
             }
         }
         // M6 semantic dedup: reuse the single-scope search path (same userId
@@ -300,7 +300,7 @@ export function createLibBackend(config, options = {}) {
             }
             catch (error) {
                 // 去重失败不阻塞写入（与上方 embed 失败同级，留可诊断痕迹）
-                console.warn("[dsh-opencontext] dedup probe failed:", error?.code ?? error?.message ?? error);
+                console.warn("[agentos-context] dedup probe failed:", error?.code ?? error?.message ?? error);
             }
         }
         await withTimeout(manager.storeMessages([record]), opts?.timeoutMs ?? config.timeoutMs, opts?.signal);

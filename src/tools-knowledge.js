@@ -29,11 +29,11 @@ const KNOWLEDGE_OUTPUT = {
 function defineTool(spec) {
     return { ...spec, output: spec.output ?? KNOWLEDGE_OUTPUT };
 }
-function publicAndCompatibility(tool, publicName) {
-    return [
-        { ...tool, name: publicName },
-        { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` },
-    ];
+function publicAndCompatibility(tool, publicName, includeLegacy = false) {
+    const primary = { ...tool, name: publicName };
+    return includeLegacy
+        ? [primary, { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` }]
+        : [primary];
 }
 function asRecord(value) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -343,9 +343,9 @@ function createDocumentListTool(backend, config) {
 }
 export function makeKnowledgeTools(backend, config) {
     return [
-        ...publicAndCompatibility(createKnowledgeSearchTool(backend, config), "knowledge_search"),
-        ...publicAndCompatibility(createDocumentUploadTool(backend, config), "knowledge_document_upload"),
-        ...publicAndCompatibility(createDocumentListTool(backend, config), "knowledge_document_list"),
+        ...publicAndCompatibility(createKnowledgeSearchTool(backend, config), "knowledge_search", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(createDocumentUploadTool(backend, config), "knowledge_document_upload", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(createDocumentListTool(backend, config), "knowledge_document_list", config?.legacyToolAliases === true),
         createDocumentChunksTool(backend, config),
         createDocumentReindexTool(backend, config),
         createDocumentDeleteTool(backend, config),

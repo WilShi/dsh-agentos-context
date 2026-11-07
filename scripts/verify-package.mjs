@@ -24,7 +24,7 @@ const REQUIRED_HOST_PEERS = {
   '@deepseek-ai/dsh-tools': '^0.2.1-rc.5',
   '@deepseek-ai/schemastery': '^3.18.5',
 };
-const OPTIONAL_PEERS = ['officeparser', '@melandlabs/opencontext'];
+const OPTIONAL_PEERS = ['@melandlabs/opencontext'];
 const RUNTIME_DEPENDENCIES = ['@melandlabs/env-config', 'better-sqlite3', 'sqlite-vec'];
 const PUBLISHED = [
   'lib/index.js',
@@ -33,7 +33,7 @@ const PUBLISHED = [
   'README.md',
   'README.zh.md',
   'LICENSE',
-  'LICENSE.opencontext',
+  'LICENSE.attribution',
   'THIRD_PARTY_NOTICES.md',
   'prototype/index.html',
   'prototype/PROTOTYPE.md',
@@ -120,22 +120,23 @@ if (!host.includes('dsh-agentos-context')) fail('host-name');
 if (!client.includes('id: "' + EXPECTED_NAME + '"')) fail('client-module-id');
 if (!host.includes('agentos-context/v1/') || !client.includes('agentos-context/v1/')) fail('versioned-rpc');
 if (!client.includes('agentOS context')) fail('display-name');
-if (!client.includes('dsh-opencontext')) fail('compat-namespace');
+if (!client.includes('agentos-context')) fail('compat-namespace');
 if (!client.includes('settings.section') || !client.includes('conversation.view')) fail('client-slots');
 if (!client.includes('WebGLRenderer') || !client.includes('data-context-point-cloud')) fail('graph-3d-bundle');
-if (!host.includes('memory_search') || !host.includes('memory_save') || !host.includes('oc_search')) fail('memory-tools');
+if (!host.includes('memory_search') || !host.includes('memory_save')) fail('memory-tools');
 if (!host.includes('recallScopeIds') || !client.includes('recallOrder')) fail('entity-scoped-memory');
 if (!host.includes('communityEdges') || !client.includes('communityEdges')) fail('graph-communities');
-if (host.includes('/opencontext-api/verify-key') || host.includes('dsh-opencontext-api-routes')) fail('raw-web-routes');
-if (client.includes('/opencontext-api/')) fail('client-http-transport');
+if (host.includes('/agentos-api/verify-key') || host.includes('dsh-agentos-api-routes')) fail('raw-web-routes');
+if (client.includes('/agentos-api/')) fail('client-http-transport');
 if (!host.includes('import("officeparser/slim")') || host.includes('cdn.jsdelivr.net/npm/tesseract')) fail('document-parser-runtime-dependency');
 if (!host.includes('OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES')) fail('gateway-allowlist-marker');
 if (!host.includes('UNTRUSTED_GATEWAY') || !host.includes('assertTrustedGatewayBase')) fail('gateway-policy-missing');
 if (!client.includes('pluginUsers')) fail('css-lifecycle');
 
 const patch = await readFile(path.join(root, 'cordis.patch.yml'), 'utf8');
-if (!/id:\s*dsh-opencontext\s+name:\s*['"]@wilshi\/dsh-agentos-context['"]/u.test(patch)) fail('compat-loader-row');
-if (/id:\s*agentos-context\b/u.test(patch)) fail('duplicate-loader-row');
+if (!/id:\s*agentos-context\s+name:\s*['"]@wilshi\/dsh-agentos-context['"]/u.test(patch)) fail('compat-loader-row');
+if ((patch.match(/id:\s*agentos-context\s+name:/gu) ?? []).length !== 1) fail('duplicate-loader-row');
+if (!/id:\s*dsh-opencontext\s+disabled: true/u.test(patch)) fail('legacy-row-suppression');
 
 // --- leak scan ------------------------------------------------------------
 const LEAKS = [

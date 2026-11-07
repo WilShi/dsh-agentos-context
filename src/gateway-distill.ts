@@ -42,20 +42,8 @@ export interface DistillContext {
 
 const APPLY_URL = ''
 const NON_CHAT = /embedding|rerank|web-search/i
-/** 自动选型偏好序：便宜/快的在前，命中在场者即用。 */
-const PREFERENCE = [
-  'saas-doubao-seed-20-lite',
-  'saas-deepseek-v4-flash',
-  'local-deepseek-v4-flash',
-  'saas-qwen36-plus',
-  'saas-glm-53',
-  'saas-glm-52',
-  'saas-glm-51',
-  'saas-kimi-k26',
-  'saas-kimi-k3',
-  'saas-deepseek-v4-pro',
-  'saas-doubao-seed-20-pro',
-]
+/** Generic automatic selection; deployment-specific model IDs are not hardcoded. */
+const PREFERENCE: string[] = []
 
 const SYSTEM_PROMPT = [
   '你是记忆提炼器。从「用户消息」中抽取值得保存的记忆。',

@@ -5,7 +5,7 @@
  */
 export function invariant(condition, message) {
     if (!condition) {
-        throw new Error(`[dsh-opencontext] invariant: ${message}`);
+        throw new Error(`[agentos-context] invariant: ${message}`);
     }
 }
 export function invariantString(value, field) {

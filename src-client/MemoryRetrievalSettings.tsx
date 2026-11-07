@@ -62,7 +62,6 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
         <option value="auto">{t('config.retrieval.auto')}</option>
         <option value="local">{t('config.retrieval.local')}</option>
         <option value="openai">OpenAI compatible</option>
-        <option value="gateway">{t('config.retrieval.gateway')}</option>
         <option value="off">{t('config.retrieval.off')}</option>
       </select>
       <p className={css.hint}>{t('config.retrieval.providerHint')}</p>

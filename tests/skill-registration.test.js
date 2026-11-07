@@ -61,5 +61,5 @@ test('runtime skill documents every descriptive public tool and prefers no oc al
  ]);
  for(const name of publicNames)assert.match(SKILL_BODY,new RegExp('`'+name+'(?:\\s|\\s*\\{)','u'),name);
  for(const alias of names.filter(name=>name.startsWith('oc_')))assert.doesNotMatch(SKILL_BODY,new RegExp('`'+alias+'\\s*\\{','u'),alias);
- assert.match(SKILL_BODY,/Never choose an\s+`oc_\*` alias/u);
+ assert.ok(!SKILL_BODY.includes('`oc_'));
 });

@@ -1,5 +1,5 @@
 /**
- * graph-source — /opencontext-api/graph 的生产数据源：
+ * graph-source — /agentos-api/graph 的生产数据源：
  * 以 better-sqlite3 readonly 直读 memory store.db 与 dsh-knowledge.db
  * （路径与 knowledge-store/doctor 同约定，受 OPENCONTEXT_HOME 控制），
  * 每次请求独立开闭连接（只读、无锁竞争，免去跨路由的连接生命周期管理）。

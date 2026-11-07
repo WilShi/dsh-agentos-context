@@ -91,7 +91,7 @@ assert.equal(localeDictionaries[0].dictionaries.zh.nav, '记忆');
 assert.deepEqual(slots.map(x => x.options.name).sort(), ['conversation.view', 'settings.section']);
 
 const conversation = slots.find(x => x.options.name === 'conversation.view');
-assert.equal(conversation.options.id, 'opencontext-memory');
+assert.equal(conversation.options.id, 'agentos-memory');
 assert.equal(conversation.options.label(), '记忆');
 const section = slots.find(x => x.options.name === 'settings.section');
 assert.equal(section.options.id, 'agentos-context');

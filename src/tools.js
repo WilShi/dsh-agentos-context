@@ -36,11 +36,11 @@ const TOOL_RESULT_OUTPUT = {
 function defineTool(spec) {
     return { ...spec, output: spec.output ?? TOOL_RESULT_OUTPUT };
 }
-function publicAndCompatibility(tool, publicName) {
-    return [
-        { ...tool, name: publicName },
-        { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` },
-    ];
+function publicAndCompatibility(tool, publicName, includeLegacy = false) {
+    const primary = { ...tool, name: publicName };
+    return includeLegacy
+        ? [primary, { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` }]
+        : [primary];
 }
 function asRecord(value) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -428,14 +428,14 @@ function makeTools(backend, config) {
         }),
     });
     return [
-        ...publicAndCompatibility(ocSearch, "memory_search"),
-        ...publicAndCompatibility(ocRemember, "memory_save"),
-        ...publicAndCompatibility(ocMemoryList, "memory_list"),
-        ...publicAndCompatibility(ocMemoryGet, "memory_get"),
-        ...publicAndCompatibility(ocMemoryRevise, "memory_revise"),
-        ...publicAndCompatibility(ocMemoryRetire, "memory_retire"),
-        ...publicAndCompatibility(ocPrepareContext, "context_prepare"),
-        ...publicAndCompatibility(ocCaptureSource, "memory_capture_source"),
+        ...publicAndCompatibility(ocSearch, "memory_search", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocRemember, "memory_save", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocMemoryList, "memory_list", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocMemoryGet, "memory_get", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocMemoryRevise, "memory_revise", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocMemoryRetire, "memory_retire", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocPrepareContext, "context_prepare", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocCaptureSource, "memory_capture_source", config?.legacyToolAliases === true),
     ];
 }
 export function registerTools(ctx, runtime, defineTool) {

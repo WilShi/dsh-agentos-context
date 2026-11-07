@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerTools} from '../src/tools.js';
 import {makeKnowledgeTools} from '../src/tools-knowledge.js';
 
-test('oc_remember accepts an explicit global scope while keeping workspace as the default',async()=>{
+test('memory_save accepts an explicit global scope while keeping workspace as the default',async()=>{
  const tools=[],writes=[];
  const ctx={tools:{register(tool){tools.push(tool);return()=>{}}}};
  const runtime={
@@ -11,7 +11,7 @@ test('oc_remember accepts an explicit global scope while keeping workspace as th
   config:{scopeId:'',maxRecallItems:8,maxBytes:8000,timeoutMs:1000},
  };
  registerTools(ctx,runtime,tool=>tool);
- const remember=tools.find(tool=>tool.name==='oc_remember');
+ const remember=tools.find(tool=>tool.name==='memory_save');
  assert.equal(remember.parameters.scope.type,'string');
  const execution={signal:new AbortController().signal,agent:{session:{id:'s',header:{cwd:'C:/project'}}}};
  assert.equal((await remember.execute({content:'shared preference',scope:'global'},execution)).ok,true);
@@ -19,15 +19,15 @@ test('oc_remember accepts an explicit global scope while keeping workspace as th
  assert.deepEqual(writes.map(write=>write.scopeId),['dsh-default','local:C:/project']);
 });
 
-test('oc_remember supports trusted run agent user and app scopes but rejects unavailable identity',async()=>{
+test('memory_save supports trusted run agent user and app scopes but rejects unavailable identity',async()=>{
  const tools=[],writes=[],ctx={tools:{register(tool){tools.push(tool);return()=>{}}}},runtime={backend:{remember:async input=>(writes.push(input),{ids:['saved']})},config:{scopeId:'',scopeUserId:'employee:demo',scopeAppId:'desktop',maxRecallItems:8,maxBytes:8000,timeoutMs:1000}};
- registerTools(ctx,runtime,tool=>tool);const remember=tools.find(tool=>tool.name==='oc_remember'),execution={signal:new AbortController().signal,agent:{session:{id:'s1',header:{id:'s1',cwd:'C:/project',agentPreset:'coding'}}}};
+ registerTools(ctx,runtime,tool=>tool);const remember=tools.find(tool=>tool.name==='memory_save'),execution={signal:new AbortController().signal,agent:{session:{id:'s1',header:{id:'s1',cwd:'C:/project',agentPreset:'coding'}}}};
  for(const scope of ['run','agent','user','app'])assert.equal((await remember.execute({content:scope+' memory',scope},execution)).ok,true);
  assert.deepEqual(writes.map(row=>row.scopeId),['run:s1','agent:coding','user:employee%3Ademo','app:desktop']);
  const missing={signal:new AbortController().signal,agent:{session:{id:'s2',header:{id:'s2',cwd:'C:/project'}}}};
  assert.equal((await remember.execute({content:'not authorized',scope:'user'},missing)).ok,true,'configured user identity remains available');
  const noIdentityTools=[];registerTools({tools:{register(tool){noIdentityTools.push(tool);return()=>{}}}},{backend:runtime.backend,config:{scopeId:'',maxRecallItems:8,maxBytes:8000,timeoutMs:1000}},tool=>tool);
- assert.equal((await noIdentityTools.find(tool=>tool.name==='oc_remember').execute({content:'must fail',scope:'user'},missing)).ok,false);
+ assert.equal((await noIdentityTools.find(tool=>tool.name==='memory_save').execute({content:'must fail',scope:'user'},missing)).ok,false);
 });
 
 test('workspace reads include safe pre-upgrade compatibility scopes while writes stay current',async()=>{
@@ -41,13 +41,13 @@ test('workspace reads include safe pre-upgrade compatibility scopes while writes
  };
  registerTools({tools:{register(tool){tools.push(tool);return()=>{}}}},{backend,config:{scopeId:'',maxRecallItems:8,maxBytes:8000,timeoutMs:1000}},tool=>tool);
  const execution={signal:new AbortController().signal,agent:{session:{id:'s',header:{cwd:'C:/project'}}}};
- const search=await tools.find(tool=>tool.name==='oc_search').execute({query:'old'},execution);
+ const search=await tools.find(tool=>tool.name==='memory_search').execute({query:'old'},execution);
  assert.deepEqual(search.data.hits.map(row=>row.scopeId),['local:C:/project','local:D:\\DSH Desktop','local:default']);
- const listed=await tools.find(tool=>tool.name==='oc_memory_list').execute({limit:10},execution);
+ const listed=await tools.find(tool=>tool.name==='memory_list').execute({limit:10},execution);
  assert.equal(listed.data.items[0].scopeId,'local:D:\\DSH Desktop');
- const exact=await tools.find(tool=>tool.name==='oc_memory_get').execute({ids:['old-id']},execution);
+ const exact=await tools.find(tool=>tool.name==='memory_get').execute({ids:['old-id']},execution);
  assert.equal(exact.data.items[0].scopeId,'local:D:\\DSH Desktop');
- await tools.find(tool=>tool.name==='oc_remember').execute({content:'new current memory'},execution);
+ await tools.find(tool=>tool.name==='memory_save').execute({content:'new current memory'},execution);
  assert.deepEqual(calls.filter(([kind])=>kind==='remember'),[['remember','local:C:/project']]);
 });
 

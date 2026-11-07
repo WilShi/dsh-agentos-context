@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createOcApi, type OcApi } from './api.ts'
 import { createContextApi, type ContextApi } from './context-api.ts'
-import type { OpenContextSection } from './ConfigCard.tsx'
+import type { AgentosContextSection } from './ConfigCard.tsx'
 import { ContextSettingsSection } from './ContextSettingsSection.tsx'
 import { en, zh, type AgentosContextLocaleKey } from './locales.ts'
 import { MemoryView } from './MemoryView.tsx'
@@ -65,7 +65,7 @@ export function apply(ctx: ClientContext): void {
   const api: OcApi = createOcApi(ctx.remote, connection.rpc)
   const contextApi: ContextApi = createContextApi(connection.rpc)
   ctx.effect(() => () => contextApi.dispose())
-  const scope = ctx.configForms.get<OpenContextSection>('dsh-opencontext') as ConfigForm<OpenContextSection>
+  const scope = ctx.configForms.get<AgentosContextSection>('agentos-context') as ConfigForm<AgentosContextSection>
 
   ctx.slots.inject('settings.section', () =>
     ctx.slots.register(
@@ -92,7 +92,7 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.register(
       {
         name: 'conversation.view',
-        id: 'opencontext-memory',
+        id: 'agentos-memory',
         order: 20,
         label: () => t('nav'),
         locale: NS,

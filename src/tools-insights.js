@@ -29,11 +29,11 @@ const INSIGHTS_OUTPUT = {
 function defineTool(spec) {
     return { ...spec, output: spec.output ?? INSIGHTS_OUTPUT };
 }
-function publicAndCompatibility(tool, publicName) {
-    return [
-        { ...tool, name: publicName },
-        { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` },
-    ];
+function publicAndCompatibility(tool, publicName, includeLegacy = false) {
+    const primary = { ...tool, name: publicName };
+    return includeLegacy
+        ? [primary, { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` }]
+        : [primary];
 }
 function asRecord(value) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -195,8 +195,8 @@ function createInsightCaptureTool(backend, config) {
 }
 export function makeInsightsTools(backend, config) {
     return [
-        ...publicAndCompatibility(createInsightsSearchTool(backend, config), "memory_insights_search"),
-        ...publicAndCompatibility(createInsightCaptureTool(backend, config), "memory_insight_capture"),
+        ...publicAndCompatibility(createInsightsSearchTool(backend, config), "memory_insights_search", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(createInsightCaptureTool(backend, config), "memory_insight_capture", config?.legacyToolAliases === true),
     ];
 }
 export function registerInsightsTools(ctx, runtime, defineTool) {

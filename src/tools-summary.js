@@ -28,11 +28,11 @@ const SUMMARY_OUTPUT = {
 function defineTool(spec) {
     return { ...spec, output: spec.output ?? SUMMARY_OUTPUT };
 }
-function publicAndCompatibility(tool, publicName) {
-    return [
-        { ...tool, name: publicName },
-        { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` },
-    ];
+function publicAndCompatibility(tool, publicName, includeLegacy = false) {
+    const primary = { ...tool, name: publicName };
+    return includeLegacy
+        ? [primary, { ...tool, description: `Compatibility alias for ${publicName}. Prefer ${publicName} in new workflows.` }]
+        : [primary];
 }
 function asRecord(value) {
     if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -209,9 +209,9 @@ function createRecentSummariesTool(backend, config) {
 }
 export function makeSummaryTools(backend, config) {
     return [
-        ...publicAndCompatibility(createSessionSummaryTool(backend, config), "memory_session_summary"),
-        ...publicAndCompatibility(createTaskOutcomeTool(backend, config), "memory_task_outcome"),
-        ...publicAndCompatibility(createRecentSummariesTool(backend, config), "memory_recent_summaries"),
+        ...publicAndCompatibility(createSessionSummaryTool(backend, config), "memory_session_summary", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(createTaskOutcomeTool(backend, config), "memory_task_outcome", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(createRecentSummariesTool(backend, config), "memory_recent_summaries", config?.legacyToolAliases === true),
     ];
 }
 export function registerSummaryTools(ctx, runtime, defineTool) {

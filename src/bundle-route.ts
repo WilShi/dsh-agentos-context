@@ -3,7 +3,7 @@
  * /plugins/<id>/client.js route serves the client bundle). Kept for the legacy
  * chunk loader used by tests and the prototype page (HOST-REVIEW L3).
  *
- * Lazy chunk route: /opencontext-api/bundle/<name>.js（照 better-sidebar
+ * Lazy chunk route: /agentos-api/bundle/<name>.js（照 better-sidebar
  * src/bundle-route.ts）。官方 /plugins/<id>/client.js 路由服务不了任意文件名，
  * 插件自己服务拆分 chunk（lib/client-<name>.js）；client 在首次打开图谱视图时
  * 注入 script（见 src-client/graph-chunk-loader.ts）。
@@ -65,7 +65,7 @@ export function createBundleRouteHandler(chunkDir: string = LIB_DIR) {
       return
     }
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
-    const name = /^\/opencontext-api\/bundle\/([a-z0-9-]+)\.js$/.exec(pathname)?.[1]
+    const name = /^\/agentos-api\/bundle\/([a-z0-9-]+)\.js$/.exec(pathname)?.[1]
     if (name === undefined || !CHUNK_NAMES.includes(name)) {
       res.writeHead(404)
       res.end('not found')
@@ -100,14 +100,14 @@ export function createBundleRouteHandler(chunkDir: string = LIB_DIR) {
 /** Cordis sub-plugin: index.js does `ctx.plugin(createBundleRoutePlugin())`. */
 export function createBundleRoutePlugin() {
   return {
-    name: 'dsh-opencontext-bundle-route',
+    name: 'agentos-context-bundle-route',
     inject: ['webServer'],
     apply(ctx: BundleRouteContext) {
       ctx.effect(() => ctx.webServer.register({
         kind: 'prefix' as const,
-        path: '/opencontext-api/bundle',
+        path: '/agentos-api/bundle',
         handler: createBundleRouteHandler(),
-      }), 'dsh-opencontext: bundle route')
+      }), 'agentos-context: bundle route')
     },
   }
 }

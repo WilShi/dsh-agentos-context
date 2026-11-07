@@ -1,8 +1,8 @@
 /**
- * Config schema for dsh-opencontext.
+ * Config schema for agentos-context.
  *
  * Resolved precedence (highest first):
- *   1. `cordis.patch.yml` row under `id: dsh-opencontext` (config block).
+ *   1. `cordis.patch.yml` row under `id: agentos-context` (config block).
  *   2. `OPENCONTEXT_DSH_*` environment variables.
  *   3. Defaults declared in the schemastery schema below.
  *
@@ -77,11 +77,13 @@ export const ConfigSchema = z.object({
     captureToolOutcomes: z.boolean().default(true),
     enableInsights: z.boolean().default(true),
     enableKnowledge: z.boolean().default(true),
+    /** Optional legacy tool and command aliases for old sessions; off by default. */
+    legacyToolAliases: z.boolean().default(false).volatile(),
     /** Embedding provider: auto/local/openai/gateway/off. */
     embeddingProvider: z.string().default("auto").volatile(),
     /** model gateway embedding (see docs/plans/2026-08-31 design §5.4). */
     embeddingBaseUrl: z.string().default("").volatile(),
-    embeddingModel: z.string().default("bgem3-embedding").volatile(),
+    embeddingModel: z.string().default("text-embedding-3-small").volatile(),
     localEmbeddingModel: z.string().default("Xenova/multilingual-e5-small").volatile(),
     localEmbeddingCacheDir: z.string().default(""),
     allowRemoteModels: z.boolean().default(false).volatile(),
@@ -167,7 +169,7 @@ export function resolveConfig(patchConfig) {
     const envScope = envString("OPENCONTEXT_DSH_SCOPE_ID");
     if (envScope !== undefined)
         fromEnv.scopeId = envScope;
-    const envCapture = envBool("OPENCONTEXT_DSH_CAPTURE_PROMPTS");
+    const envCapture = envBool("AGENTOS_CONTEXT_CAPTURE_PROMPTS") ?? envBool("OPENCONTEXT_DSH_CAPTURE_PROMPTS");
     if (envCapture !== undefined)
         fromEnv.capturePrompts = envCapture;
     const envFlush = envBool("OPENCONTEXT_DSH_FLUSH_ON_CAPTURE");
@@ -197,6 +199,9 @@ export function resolveConfig(patchConfig) {
     const envEnableInsights = envBool("OPENCONTEXT_DSH_ENABLE_INSIGHTS");
     if (envEnableInsights !== undefined)
         fromEnv.enableInsights = envEnableInsights;
+    const envLegacyToolAliases = envBool("AGENTOS_CONTEXT_LEGACY_TOOL_ALIASES");
+    if (envLegacyToolAliases !== undefined)
+        fromEnv.legacyToolAliases = envLegacyToolAliases;
     const envEnableKnowledge = envBool("OPENCONTEXT_DSH_ENABLE_KNOWLEDGE");
     if (envEnableKnowledge !== undefined)
         fromEnv.enableKnowledge = envEnableKnowledge;
@@ -294,6 +299,7 @@ export function resolveConfig(patchConfig) {
         captureToolOutcomes: patchConfig?.captureToolOutcomes ?? fromEnv.captureToolOutcomes ?? true,
         enableInsights: patchConfig?.enableInsights ?? fromEnv.enableInsights ?? true,
         enableKnowledge: patchConfig?.enableKnowledge ?? fromEnv.enableKnowledge ?? true,
+        legacyToolAliases: patchConfig?.legacyToolAliases ?? fromEnv.legacyToolAliases ?? false,
         embeddingProvider: patchConfig?.embeddingProvider ?? fromEnv.embeddingProvider ?? "auto",
         embeddingBaseUrl: patchConfig?.embeddingBaseUrl ?? fromEnv.embeddingBaseUrl ?? "",
         localEmbeddingModel: patchConfig?.localEmbeddingModel ?? fromEnv.localEmbeddingModel ?? "Xenova/multilingual-e5-small",

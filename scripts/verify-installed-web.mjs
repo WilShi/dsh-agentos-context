@@ -669,7 +669,7 @@ try {
     const dialog = document.querySelector('[role="dialog"]')
     return dialog && !dialog.textContent.includes('正在加载')
   })()`, 30_000, 'plugin settings list')
-  const duplicatePluginCard = await evaluate(`!!document.querySelector('[data-opencontext-config-card]')`)
+  const duplicatePluginCard = await evaluate(`!!document.querySelector('[data-agentos-context-config-card]')`)
   assert.equal(duplicatePluginCard, false, 'legacy OpenContext plugin card must not be registered')
 
   await evaluate(`(() => {
@@ -678,10 +678,10 @@ try {
     button?.click()
     return !!button
   })()`)
-  await waitForValue(`!!document.querySelector('[data-opencontext-config-card]')`, 30_000, 'agentOS context memory settings')
+  await waitForValue(`!!document.querySelector('[data-agentos-context-config-card]')`, 30_000, 'agentOS context memory settings')
   const configScreenshot = await capture('agentos-context-memory-settings.png')
   await evaluate(`(() => {
-    const card = document.querySelector('[data-opencontext-config-card]')
+    const card = document.querySelector('[data-agentos-context-config-card]')
     const button = [...card.querySelectorAll('button')].find((node) => node.textContent.trim() === '打开记忆工作台')
     button?.click()
     return !!button

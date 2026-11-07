@@ -5,7 +5,7 @@ let createContextHandler;
 try{({createContextHandler}=await import('../src/context/routes.js'));}catch(e){if(e.code!=='ERR_MODULE_NOT_FOUND')throw e;}
 async function call(handler,{method='GET',path='/memories?scopeId=p',body,headers={}}={}){
  const req=Readable.from(body===undefined?[]:[typeof body==='string'?body:JSON.stringify(body)]);
- req.url='/opencontext-api/context'+path;req.method=method;req.headers={host:'127.0.0.1:3333',...(method==='POST'?{'content-type':'application/json','x-agentos-context':'1',origin:'http://127.0.0.1:3333'}:{}),...headers};
+ req.url='/agentos-api/context'+path;req.method=method;req.headers={host:'127.0.0.1:3333',...(method==='POST'?{'content-type':'application/json','x-agentos-context':'1',origin:'http://127.0.0.1:3333'}:{}),...headers};
  let status=200,text='';const res={setHeader(){},writeHead(s){status=s;},end(x=''){text+=x;},get statusCode(){return status;},set statusCode(s){status=s;}};
  await handler(req,res);return{status,body:text?JSON.parse(text):null};
 }

@@ -1,7 +1,7 @@
 /**
  * Lib-mode knowledge store.
  *
- * Gives the dsh-opencontext plugin document upload + RAG search without
+ * Gives the agentos-context plugin document upload + RAG search without
  * requiring a separate OpenContext HTTP daemon. It lives inside the DSH
  * process and stores:
  *

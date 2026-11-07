@@ -1,5 +1,7 @@
 # @wilshi/dsh-agentos-context bundle patch: mount the memory engine on the
-# OpenContext compatibility loader row used by the DSH web app.
+# agentOS context loader row used by the DSH web app.
+- id: dsh-opencontext
+  disabled: true
 - insert:
-    - id: dsh-opencontext
+    - id: agentos-context
       name: '@wilshi/dsh-agentos-context'

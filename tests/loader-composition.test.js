@@ -44,7 +44,7 @@ test("real Loader composition mounts the memory capability and disposes its tool
     await writeFile(
       configPath,
       [
-        "- id: dsh-opencontext",
+        "- id: agentos-context",
         "  name: '@wilshi/dsh-agentos-context'",
         "  config:",
         `    contextDbPath: ${JSON.stringify(dbPath)}`,
@@ -56,7 +56,7 @@ test("real Loader composition mounts the memory capability and disposes its tool
         "",
       ].join("\n"),
     );
-    await writeFile(join(root, "settings.yaml"), "dsh-opencontext:\n  capturePrompts: true\n");
+    await writeFile(join(root, "settings.yaml"), "agentos-context:\n  capturePrompts: true\n");
 
     context.provide("tools", {
       register(tool) {
@@ -114,7 +114,7 @@ test("real Loader composition mounts the memory capability and disposes its tool
         return this.entries().map((current) => ({ entry: current, inherited, override }));
       },
       async edit(target, change) {
-        assert.equal(target.options.id, "dsh-opencontext");
+        assert.equal(target.options.id, "agentos-context");
         const current = structuredClone(target.options.config ?? {});
         const next = change(current, inherited);
         override = structuredClone(next);
@@ -143,10 +143,10 @@ test("real Loader composition mounts the memory capability and disposes its tool
     );
     assert.ok(entry?.fiber);
     await entry.fiber.await();
-    assert.equal(entry.options.id, "dsh-opencontext");
+    assert.equal(entry.options.id, "agentos-context");
     const originalFiber = entry.fiber;
     const initial = await eventually(
-      () => context.settings.describe().find((row) => row.ns === "dsh-opencontext"),
+      () => context.settings.describe().find((row) => row.ns === "agentos-context"),
       (row) => row?.value.capturePrompts === true && !existsSync(join(root, "settings.yaml")),
       "legacy settings import",
     );
@@ -156,21 +156,21 @@ test("real Loader composition mounts the memory capability and disposes its tool
     await access(join(root, "settings.yaml.imported"));
     assert.equal(Object.hasOwn(initial.value, "apiKeyEnv"), false);
     assert.equal(initial.value.embeddingBaseUrl, "");
-    await context.settings.mutate("dsh-opencontext", [
+    await context.settings.mutate("agentos-context", [
       { op: "set", path: ["capturePrompts"], value: false },
       { op: "set", path: ["workingMemoryHours"], value: 36 },
     ], initial.revision);
-    const edited = context.settings.describe().find((row) => row.ns === "dsh-opencontext");
+    const edited = context.settings.describe().find((row) => row.ns === "agentos-context");
     assert.equal(edited.value.capturePrompts, false);
     assert.equal(edited.value.workingMemoryHours, 36);
     assert.equal(entry.fiber, originalFiber);
     assert.equal(entry.fiber.config.capturePrompts.get(), false);
     assert.equal(tools.some((tool) => tool.name === "memory_search"), true);
-    assert.equal(tools.some((tool) => tool.name === "oc_search"), true);
+    assert.equal(tools.some((tool) => tool.name === "oc_search"), false);
     assert.equal(routes.length, 34);
     assert.deepEqual(
       commands.map((command) => command.name),
-      ["memory", "oc"],
+      ["memory"],
     );
 
     await originalFiber.dispose();

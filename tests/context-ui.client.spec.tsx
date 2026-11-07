@@ -975,7 +975,7 @@ describe('native context surfaces', () => {
       ),
     ).toBe(true)
     expect(host.textContent).toContain(
-      '汇总显示旧 OpenContext 与所有工作区的新记忆',
+      '汇总显示历史记忆与所有工作区的新记忆',
     )
     const memoryButton = [...host.querySelectorAll('button')].find(item =>
       item.textContent?.includes('source-backed memory'),

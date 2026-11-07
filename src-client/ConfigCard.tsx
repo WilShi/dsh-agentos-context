@@ -1,5 +1,5 @@
 /**
- * agentOS context 独立记忆设置页（兼容 dsh-opencontext 配置命名空间）。
+ * agentOS context 独立记忆设置页（兼容 agentos-context 配置命名空间）。
  *
  * 草稿 key 通过 authenticated Connection RPC 在固定网关验证，成功后才写入
  * credentials；密钥字面量永不回显。普通设置采用 SettingsScope 草稿和单次
@@ -34,7 +34,7 @@ import { MemoryRetrievalSettings } from './MemoryRetrievalSettings.tsx'
 import css from './ConfigCard.module.css'
 import { t } from './i18n.ts'
 
-export interface OpenContextSection {
+export interface AgentosContextSection {
   embeddingModel?: string
   capturePrompts?: boolean
   distillOnCapture?: boolean
@@ -54,19 +54,19 @@ export interface OpenContextSection {
 export interface ConfigCardFace {
   api: OcApi
   contextApi: ContextApi
-  scope: ConfigForm<OpenContextSection>
+  scope: ConfigForm<AgentosContextSection>
   subscribeCredentialsUpdated?: ((listener: (ref: string) => void) => (() => void) | undefined) | undefined
 }
 
 const MODEL_OPTIONS = [
-  { id: 'bgem3-embedding', labelKey: 'config.model.bgem3' as const },
-  { id: 'qwen3-embedding-06b', labelKey: null },
   { id: 'text-embedding-3-small', labelKey: null },
   { id: 'text-embedding-3-large', labelKey: null },
+  { id: 'bge-m3', labelKey: null },
+  { id: 'multilingual-e5-small', labelKey: null },
 ]
 
 const DEFAULTS = {
-  embeddingModel: 'bgem3-embedding',
+  embeddingModel: 'text-embedding-3-small',
   apiKeyEnv: 'AGENTOS_CONTEXT_API_KEY',
   embeddingBaseUrl: '',
   capturePrompts: true,
@@ -89,12 +89,12 @@ type VerifyState =
   | { phase: 'ok'; dimensions?: number }
   | { phase: 'failed'; result: VerifyKeyResult }
 
-function fieldValue<T>(snapshot: ConfigFormSnapshot<OpenContextSection>, key: string, fallback: T): T {
+function fieldValue<T>(snapshot: ConfigFormSnapshot<AgentosContextSection>, key: string, fallback: T): T {
   const value = snapshot.value?.[key]
   return (value === undefined ? fallback : value) as T
 }
 
-function isOverridden(snapshot: ConfigFormSnapshot<OpenContextSection>, key: string): boolean {
+function isOverridden(snapshot: ConfigFormSnapshot<AgentosContextSection>, key: string): boolean {
   const user = snapshot.user
   return typeof user === 'object' && user !== null && key in user
 }
@@ -312,7 +312,7 @@ export function ConfigCard(props: ConfigCardFace) {
 
   if (snapshot.status !== 'ready') return (
     <>
-      <section className={css.card} data-opencontext-config-card>
+      <section className={css.card} data-agentos-config-card>
         <div className={css.header}>
           <div>
             <h3 className={css.title}>agentOS context</h3>
@@ -336,7 +336,7 @@ export function ConfigCard(props: ConfigCardFace) {
 
   return (
     <>
-      <section className={css.card} data-opencontext-config-card>
+      <section className={css.card} data-agentos-config-card>
         <div className={css.header}>
           <div>
             <h3 className={css.title}>agentOS context</h3>

@@ -1,11 +1,11 @@
 /**
  * Peer-dep type augmentation and loading.
  *
- * The dsh-opencontext plugin's runtime contract is: when a host loads the
+ * The agentos-context plugin's runtime contract is: when a host loads the
  * built `lib/index.js`, the `apply(ctx, config)` function receives a
  * Cordis `Context` and a schemastery-resolved config. We re-export the
  * module so consumers can `import type { ApplyFn, ResolvedConfig } from
- * "dsh-opencontext"` and stay decoupled from the DSH ctx surface.
+ * "agentos-context"` and stay decoupled from the DSH ctx surface.
  */
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -24,7 +24,7 @@ export function profileNodeModulesDir(env = process.env) {
     return join(candidate, "node_modules");
 }
 function profileModulesAnchor(env = process.env) {
-    return join(profileNodeModulesDir(env), "dsh-opencontext-resolver.cjs");
+    return join(profileNodeModulesDir(env), "agentos-context-resolver.cjs");
 }
 function resolvePeer(specifier) {
     try {

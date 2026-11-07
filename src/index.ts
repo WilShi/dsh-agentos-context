@@ -70,6 +70,8 @@ export interface Config {
   enableInsights?: boolean
   /** Whether knowledge tools and document routes are registered. */
   enableKnowledge?: boolean
+  /** Optional legacy aliases for old sessions; disabled for the independent OSS product. */
+  legacyToolAliases: Volatile<boolean>
   /** Embedding implementation selected by the user. */
   embeddingProvider: Volatile<'auto' | 'local' | 'openai' | 'gateway' | 'off'>
   /** Company embedding gateway base URL. */

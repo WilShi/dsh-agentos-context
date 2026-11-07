@@ -93,7 +93,7 @@ export function registerCommand(ctx, backend, config, embeddingProvider = null) 
             description: "Check agentOS context memory status and diagnostics.",
             handler: createHandler("memory"),
         }));
-        disposers.push(commands.register({
+        if (config.legacyToolAliases === true) disposers.push(commands.register({
             name: "oc",
             description: "Compatibility alias for /memory. Prefer /memory in new workflows.",
             handler: createHandler("oc"),

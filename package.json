@@ -1,7 +1,7 @@
 {
   "name": "@wilshi/dsh-agentos-context",
-  "version": "0.9.2",
-  "description": "agentOS context — DSH-native, source-backed memory and ontology workspace (OpenContext compatible; community fork)",
+  "version": "0.10.0",
+  "description": "agentOS context — local-first agent memory, hybrid retrieval and source-backed knowledge workbench",
   "type": "module",
   "license": "MIT",
   "publishConfig": {
@@ -25,15 +25,13 @@
     "README.md",
     "README.zh.md",
     "LICENSE",
-    "LICENSE.opencontext",
+    "LICENSE.attribution",
     "THIRD_PARTY_NOTICES.md",
     "prototype/index.html",
     "prototype/PROTOTYPE.md",
     "docs/CONTRACT.md",
     "docs/IMPLEMENTATION-STATUS.md",
-    "docs/RELEASE-0.9.0.md",
-    "docs/RELEASE-0.9.1.md",
-    "docs/RELEASE-0.9.2.md"
+    "docs/RELEASE-0.10.0.md"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -73,12 +71,12 @@
     "@deepseek-ai/cordis": "^4.0.5",
     "@deepseek-ai/dsh-tools": "^0.2.1-rc.5",
     "@deepseek-ai/schemastery": "^3.18.5",
-    "officeparser": "^8.0.0",
-    "@huggingface/transformers": "^3.7.0",
     "@melandlabs/opencontext": "^0.5.1"
   },
   "dependencies": {
     "@melandlabs/env-config": "^0.4.0",
+    "@huggingface/transformers": "^3.8.1",
+    "officeparser": "^8.6.0",
     "better-sqlite3": "^12.0.0",
     "sqlite-vec": "^0.1.7"
   },
@@ -109,12 +107,6 @@
   },
   "author": "agentos-context contributors",
   "peerDependenciesMeta": {
-    "officeparser": {
-      "optional": true
-    },
-    "@huggingface/transformers": {
-      "optional": true
-    },
     "@melandlabs/opencontext": {
       "optional": true
     }
