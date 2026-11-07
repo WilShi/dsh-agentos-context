@@ -40,6 +40,7 @@ export function registerCapture(ctx,backend,config,options={}){
      // A successful empty result is an intentional chatter/no-op decision.
      if(entries===null){if(!fallbackReason)warn('DISTILL_INVALID');fallbackReason=fallbackReason||'invalid';entries=localFallback();}
     }else entries=localFallback();
+    if(!ontology)ontology=extractFallbackOntology(text);
     // Distillation can echo a credential the raw-text check did not see
     // (assembled across lines). Drop such entries before they reach storage.
     const beforeSecretFilter=entries.length;

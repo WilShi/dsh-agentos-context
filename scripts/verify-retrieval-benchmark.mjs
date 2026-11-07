@@ -49,6 +49,7 @@ export function parseArgs(argv) {
     k: 10,
     injectK: 5,
     label: 'full',
+    diversity: undefined,
     includeAdversarial: false,
     write: true,
   };
@@ -62,6 +63,7 @@ export function parseArgs(argv) {
     else if (arg === '--samples') options.samples = String(value()).split(',').map(Number);
     else if (arg === '--k') options.k = Number(value());
     else if (arg === '--inject-k') options.injectK = Number(value());
+    else if (arg === '--diversity') options.diversity = Number(value());
     else if (arg === '--label') options.label = String(value());
     else if (arg === '--include-adversarial') options.includeAdversarial = true;
     else if (arg === '--no-write') options.write = false;
@@ -87,15 +89,15 @@ export async function probeImprovedModule() {
   return { available: false, reason: 'module exists but exports none of createRetriever/createRetrievalIndex/search/rankMemories' };
 }
 
-function improvedSearch(probe, memories) {
+function improvedSearch(probe, memories, options = {}) {
   // Factory modes build their index once per conversation, matching the
   // production scope-level cache instead of charging every query a rebuild.
   const retriever = probe.kind === 'search' || probe.kind === 'rankMemories'
     ? null
-    : probe.module[probe.kind](memories, { limit: 10 });
+    : probe.module[probe.kind](memories, { limit: 10, diversity: options.diversity });
   return (query, limit) => retriever
     ? retriever.search(query, limit)
-    : probe.module[probe.kind](query, memories, { limit });
+    : probe.module[probe.kind](query, memories, { limit, diversity: options.diversity });
 }
 
 function normalizeRanked(rows, limit) {
@@ -191,6 +193,7 @@ export async function runBenchmark(rawDataset, options = {}) {
     k: options.k ?? 10,
     injectK: options.injectK ?? 5,
     includeAdversarial: options.includeAdversarial === true,
+    diversity: options.diversity,
   };
   const dataset = buildDataset(rawDataset, { includeAdversarial: config.includeAdversarial });
   const indexes = Array.isArray(options.samples) ? options.samples : dataset.samples.map((_, index) => index);
@@ -235,7 +238,7 @@ export async function runBenchmark(rawDataset, options = {}) {
   if (config.modes.includes('improved')) {
     const probe = await probeImprovedModule();
     if (!probe.available) modes.improved = { available: false, reason: probe.reason };
-    else modes.improved = { kind: 'src/context/retrieval.js via ' + probe.kind, ...evaluateRanker(samples, config, (memories) => improvedSearch(probe, memories)) };
+    else modes.improved = { kind: 'src/context/retrieval.js via ' + probe.kind, ...evaluateRanker(samples, config, (memories) => improvedSearch(probe, memories, config)) };
   }
 
   return {

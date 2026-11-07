@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.5 (2026-11-07)
+- Connects conservative fallback ontology candidates to actual capture; preview hash races fixed; benchmark diversity experiment added.
+
 ## 0.10.4 (2026-11-07)
 - ABI-safe knowledge store, latest-only complete exports, dynamic provider lifecycle, vector backfill, recall noise filtering, temporal list filtering, preview binding, endpoint normalization and public write API improvements. 321 Node tests and 84 client tests pass.
 
