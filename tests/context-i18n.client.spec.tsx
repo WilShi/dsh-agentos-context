@@ -161,7 +161,7 @@ describe('agentOS context dictionaries', () => {
       <ConfigCard api={configApi()} contextApi={memoryApi()} scope={configScope() as never} />,
     )
     const text = host.textContent ?? ''
-    expect(text).toContain('Gateway key')
+    expect(text).toContain('Model service key')
     expect(text).toContain('Memory automation')
     expect(text).toContain('Open memory workbench')
     expect(text).not.toMatch(CJK)

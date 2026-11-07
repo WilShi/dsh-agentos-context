@@ -326,7 +326,11 @@ export function ConfigCard(props: ConfigCardFace) {
     </>
   )
 
-  const badge = credential.configured
+  const embeddingProvider = fieldValue<'auto' | 'local' | 'openai' | 'gateway' | 'off'>(snapshot, 'embeddingProvider', 'auto')
+  const localMode = embeddingProvider === 'local' || (embeddingProvider === 'auto' && !fieldValue(snapshot, 'embeddingBaseUrl', ''))
+  const badge = localMode
+    ? { text: t('config.badge.local'), cls: css.badgeOk }
+    : credential.configured
     ? verify.phase === 'ok'
       ? { text: t('config.badge.configuredPermitted'), cls: css.badgeOk }
       : { text: t('config.badge.configured'), cls: css.badgeOk }
@@ -351,6 +355,7 @@ export function ConfigCard(props: ConfigCardFace) {
         {settingsError ? <p className={css.error} role="alert">{settingsError}</p> : null}
         {!snapshot.writable ? <p className={css.hint}>{t('config.readOnly')}</p> : null}
 
+        {localMode ? <p className={css.hint}>{t('config.localKeyNotRequired')}</p> : null}
         <div className={css.field}>
           <label className={css.label} htmlFor="oc-api-key">{t('config.gatewayKey', { env: apiKeyEnv })}</label>
           <div className={css.row}>

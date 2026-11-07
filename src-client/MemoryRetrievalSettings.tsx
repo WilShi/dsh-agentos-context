@@ -13,6 +13,7 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
     provider: (value.embeddingProvider ?? 'auto') as Provider,
     baseUrl: String(value.embeddingBaseUrl ?? ''),
     localModel: String(value.localEmbeddingModel ?? 'Xenova/multilingual-e5-small'),
+    cacheDir: String(value.localEmbeddingCacheDir ?? ''),
     allowRemote: value.allowRemoteModels === true,
     allowDownloads: value.allowModelDownloads === true,
     tokenBudget: Number(value.recallTokenBudget ?? 1600),
@@ -21,6 +22,7 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
   const [provider, setProvider] = useState<Provider>(current.provider)
   const [baseUrl, setBaseUrl] = useState(current.baseUrl)
   const [localModel, setLocalModel] = useState(current.localModel)
+  const [cacheDir, setCacheDir] = useState(current.cacheDir)
   const [allowRemote, setAllowRemote] = useState(current.allowRemote)
   const [allowDownloads, setAllowDownloads] = useState(current.allowDownloads)
   const [tokenBudget, setTokenBudget] = useState(String(current.tokenBudget))
@@ -30,6 +32,7 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
   useEffect(() => { setProvider(current.provider) }, [current.provider])
   useEffect(() => { setBaseUrl(current.baseUrl) }, [current.baseUrl])
   useEffect(() => { setLocalModel(current.localModel) }, [current.localModel])
+  useEffect(() => { setCacheDir(current.cacheDir) }, [current.cacheDir])
   useEffect(() => { setAllowRemote(current.allowRemote) }, [current.allowRemote])
   useEffect(() => { setAllowDownloads(current.allowDownloads) }, [current.allowDownloads])
   useEffect(() => { setTokenBudget(String(current.tokenBudget)) }, [current.tokenBudget])
@@ -37,7 +40,7 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
   const tokens = Number(tokenBudget), chars = Number(itemChars)
   const valid = Number.isInteger(tokens) && tokens >= 200 && tokens <= 8000 && Number.isInteger(chars) && chars >= 100 && chars <= 4000
     && (['local', 'off', 'auto'].includes(provider) || !!baseUrl.trim())
-  const dirty = provider !== current.provider || baseUrl.trim() !== current.baseUrl || localModel.trim() !== current.localModel
+  const dirty = provider !== current.provider || baseUrl.trim() !== current.baseUrl || localModel.trim() !== current.localModel || cacheDir.trim() !== current.cacheDir
     || allowRemote !== current.allowRemote || allowDownloads !== current.allowDownloads || tokens !== current.tokenBudget || chars !== current.itemChars
   const save = async () => {
     if (!valid || !dirty || busy || disabled) return
@@ -46,6 +49,7 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
     if (provider !== current.provider) ops.push({ op: 'set', path: ['embeddingProvider'], value: provider })
     if (baseUrl.trim() !== current.baseUrl) ops.push(baseUrl.trim() ? { op: 'set', path: ['embeddingBaseUrl'], value: baseUrl.trim() } : { op: 'unset', path: ['embeddingBaseUrl'] })
     if (localModel.trim() !== current.localModel) ops.push({ op: 'set', path: ['localEmbeddingModel'], value: localModel.trim() })
+    if (cacheDir.trim() !== current.cacheDir) ops.push(cacheDir.trim() ? { op: 'set', path: ['localEmbeddingCacheDir'], value: cacheDir.trim() } : { op: 'unset', path: ['localEmbeddingCacheDir'] })
     if (allowRemote !== current.allowRemote) ops.push({ op: 'set', path: ['allowRemoteModels'], value: allowRemote })
     if (allowDownloads !== current.allowDownloads) ops.push({ op: 'set', path: ['allowModelDownloads'], value: allowDownloads })
     if (tokens !== current.tokenBudget) ops.push({ op: 'set', path: ['recallTokenBudget'], value: tokens })
@@ -74,6 +78,9 @@ export function MemoryRetrievalSettings({ scope, disabled = false }: { scope: Co
     {provider === 'local' || provider === 'auto' ? <div className={css.field}>
       <label className={css.label} htmlFor="oc-local-embedding-model">{t('config.retrieval.localModel')}</label>
       <input id="oc-local-embedding-model" className={css.input} value={localModel} disabled={disabled || busy} onChange={event => setLocalModel(event.target.value)} />
+      <label className={css.label} htmlFor="oc-local-embedding-cache">{t('config.retrieval.cacheDir')}</label>
+      <input id="oc-local-embedding-cache" className={css.input} value={cacheDir} disabled={disabled || busy} onChange={event => setCacheDir(event.target.value)} placeholder={t('config.retrieval.cacheDirPlaceholder')} />
+      <p className={css.hint}>{t('config.retrieval.cacheDirHint')}</p>
     </div> : null}
     <div className={css.switchRow}>
       <div className={css.switchText}><label className={css.switchLabel} htmlFor="oc-allow-remote">{t('config.retrieval.allowRemote')}</label><span className={css.switchSub}>{t('config.retrieval.allowRemoteHint')}</span></div>
