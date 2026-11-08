@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {tokenize,createBm25Index,createRetriever,fuseRankings,temporalActive,diversify,rankMemories} from '../src/context/retrieval.js'
+import {tokenize,createBm25Index,createRetriever,fuseRankings,temporalActive,diversify,rankMemories,rescueTail} from '../src/context/retrieval.js'
 
 test('tokenizer adds light stems and ordered phrase features without stop-word noise',()=>{
  const tokens=tokenize('The children were reading books and later drove home')
@@ -43,4 +43,18 @@ test('a two-thousand-document cached retrieval stays bounded and deterministic',
  const retriever=createRetriever(docs),started=Date.now(),first=retriever.search('production migration checklist',5)
  assert.equal(first[0].id,'m1999');assert.deepEqual(retriever.search('production migration checklist',5).map(x=>x.id),first.map(x=>x.id))
  assert.ok(Date.now()-started<2000,'unexpected unbounded retrieval work')
+})
+
+test('inferential tail rescue preserves the top three and leaves other queries unchanged',()=>{
+ const rows=Array.from({length:12},(_,index)=>{
+  const id=index===11?'gold':'r'+index
+  const score=index<3?.9-index*.1:.1
+  return{id,content:id==='gold'?'Nate says Hey Jo to Joanna':'unrelated filler',score,metadata:{rankScore:score}}
+ })
+ const rescued=rescueTail(rows,'What nickname does Nate use for Joanna?')
+ assert.deepEqual(rescued.slice(0,3).map(row=>row.id),rows.slice(0,3).map(row=>row.id))
+ assert.equal(rescued[3].id,'gold')
+ assert.ok(rescued[3].metadata.legacyBroadScore>0)
+ const untouched=rescueTail(rows,'When does Nate call Joanna?')
+ assert.deepEqual(untouched.map(row=>row.id),rows.map(row=>row.id))
 })

@@ -1,6 +1,8 @@
 /** Deterministic hybrid retrieval: BM25, RRF fusion, temporal validity and MMR. */
 const STOP=new Set(['a','an','and','are','as','at','be','been','being','by','can','could','did','do','does','for','from','had','has','have','how','if','in','into','is','it','its','may','might','of','on','or','should','that','the','their','them','there','these','they','this','those','to','was','were','what','when','where','which','who','why','will','with','would']);
 const clamp=(x,min=0,max=1)=>Math.max(min,Math.min(max,x));
+export const DEFAULT_LEGACY_TAIL_WEIGHT=.1;
+export const DEFAULT_LEGACY_TAIL_QUERY_PATTERN=/\b(?:would|might|could|likely|potentially|suspected|nickname|challenges?|advice|appropriate)\b/iu;
 export function normalizeKey(value){return String(value??'').normalize('NFKC').toLocaleLowerCase().replace(/[\p{P}\p{S}\s]+/gu,' ').trim();}
 function englishStem(term){
  if(/ies$/u.test(term)&&term.length>4)return term.slice(0,-3)+'y';
@@ -86,6 +88,25 @@ function dateBoost(query,content){
  }}
  return hits?Math.min(.12,.06*hits):0;
 }
+export function broadLexicalScore(query,content){
+ const q=normalizeKey(query),text=normalizeKey(content);
+ if(!q||!text)return 0;
+ if(text.includes(q))return .8;
+ const terms=[...new Set(tokenize(query).filter(term=>!term.includes('_')))];
+ if(!terms.length)return 0;
+ let matched=0;for(const term of terms)if(text.includes(term))matched++;
+ return matched?Math.min(.79,.35+.45*matched/terms.length):0;
+}
+export function rescueTail(rows,query,weight=DEFAULT_LEGACY_TAIL_WEIGHT,pattern=DEFAULT_LEGACY_TAIL_QUERY_PATTERN){
+ if(pattern&&!pattern.test(query))return rows;
+ if(!(weight>0)||rows.length<=3)return rows;
+ const head=rows.slice(0,3),ceiling=Number(head[2]?.metadata?.rankScore??head[2]?.score??1)-1e-9,tail=rows.slice(3).map(row=>{
+  const broad=broadLexicalScore(query,row.content),base=Number(row.metadata?.rankScore??row.score??0),score=Math.max(0,Math.min(ceiling,base+weight*broad));
+  return {...row,score,metadata:{...(row.metadata??{}),rankScore:score,legacyBroadScore:broad}};
+ });
+ tail.sort((a,b)=>(b.metadata?.rankScore??0)-(a.metadata?.rankScore??0)||String(a.id).localeCompare(String(b.id)));
+ return [...head,...tail];
+}
 function recencyOf(row,now){
  const at=Number(row?.recordedAt??row?.timestamp);if(!Number.isFinite(at))return .35;
  return clamp(1-Math.max(0,now-at)/(1000*60*60*24*180));
@@ -101,7 +122,7 @@ function rankWithIndex(index,query,options={}){
  const limit=Math.max(1,Math.min(100,options.limit??10)),now=options.now??Date.now();
  const hits=index.search(query,Math.max(limit*8,50)).filter(hit=>temporalActive(hit.memory,now));
  const ranked=hits.map(hit=>augment(hit,query,now)).sort((a,b)=>(b.metadata.rankScore??0)-(a.metadata.rankScore??0)||String(a.id).localeCompare(String(b.id)));
- return diversify(ranked,limit,options.diversity??.82);
+ return diversify(rescueTail(ranked,query,options.legacyTailWeight??DEFAULT_LEGACY_TAIL_WEIGHT,options.legacyTailQueryPattern??DEFAULT_LEGACY_TAIL_QUERY_PATTERN),limit,options.diversity??.82);
 }
 export function rankMemories(query,memories,options={}){
  return rankWithIndex(createBm25Index(memories,options),query,options);
@@ -137,7 +158,7 @@ export function fuseRankings(channels,options={}){
   hit.score=Math.min(1,hit.metadata.rankScore);rows.push(hit);
  }
  rows.sort((a,b)=>b.metadata.rankScore-a.metadata.rankScore||String(a.id).localeCompare(String(b.id)));
- return diversify(rows,options.limit??10,options.diversity??.82);
+ return diversify(rescueTail(rows,options.query??'',options.legacyTailWeight??DEFAULT_LEGACY_TAIL_WEIGHT,options.legacyTailQueryPattern??DEFAULT_LEGACY_TAIL_QUERY_PATTERN),options.limit??10,options.diversity??.82);
 }
 export function createRetriever(memories,options={}){
  let index=createBm25Index(memories,options);

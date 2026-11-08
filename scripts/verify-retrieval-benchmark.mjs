@@ -50,6 +50,7 @@ export function parseArgs(argv) {
     injectK: 5,
     label: 'full',
     diversity: undefined,
+    legacyTailWeight: undefined,
     includeAdversarial: false,
     write: true,
   };
@@ -64,6 +65,7 @@ export function parseArgs(argv) {
     else if (arg === '--k') options.k = Number(value());
     else if (arg === '--inject-k') options.injectK = Number(value());
     else if (arg === '--diversity') options.diversity = Number(value());
+    else if (arg === '--legacy-tail-weight') options.legacyTailWeight = Number(value());
     else if (arg === '--label') options.label = String(value());
     else if (arg === '--include-adversarial') options.includeAdversarial = true;
     else if (arg === '--no-write') options.write = false;
@@ -94,10 +96,10 @@ function improvedSearch(probe, memories, options = {}) {
   // production scope-level cache instead of charging every query a rebuild.
   const retriever = probe.kind === 'search' || probe.kind === 'rankMemories'
     ? null
-    : probe.module[probe.kind](memories, { limit: 10, diversity: options.diversity });
+    : probe.module[probe.kind](memories, { limit: 10, diversity: options.diversity, legacyTailWeight: options.legacyTailWeight, legacyTailQueryPattern: options.legacyTailQueryPattern });
   return (query, limit) => retriever
     ? retriever.search(query, limit)
-    : probe.module[probe.kind](query, memories, { limit, diversity: options.diversity });
+    : probe.module[probe.kind](query, memories, { limit, diversity: options.diversity, legacyTailWeight: options.legacyTailWeight, legacyTailQueryPattern: options.legacyTailQueryPattern });
 }
 
 function normalizeRanked(rows, limit) {
@@ -194,6 +196,8 @@ export async function runBenchmark(rawDataset, options = {}) {
     injectK: options.injectK ?? 5,
     includeAdversarial: options.includeAdversarial === true,
     diversity: options.diversity,
+    legacyTailWeight: options.legacyTailWeight,
+    legacyTailQueryPattern: options.legacyTailQueryPattern,
   };
   const dataset = buildDataset(rawDataset, { includeAdversarial: config.includeAdversarial });
   const indexes = Array.isArray(options.samples) ? options.samples : dataset.samples.map((_, index) => index);

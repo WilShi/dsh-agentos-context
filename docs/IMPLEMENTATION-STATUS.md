@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.9 (2026-11-08)
+- Query-scoped legacy tail rescue restores open-domain R@10 to 82.6% without lowering overall R@1/R@3 or other categories.
+
 ## 0.10.5 (2026-11-07)
 - Connects conservative fallback ontology candidates to actual capture; preview hash races fixed; benchmark diversity experiment added.
 
