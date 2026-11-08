@@ -95,11 +95,12 @@ function createLocalProvider(config:any,options:ProviderOptions={}){
   describe:async()=>({mode:'local',model,configured:await (async()=>{try{await loader();return true}catch{return false}})(),dimensions:dimensions??null,downloadAllowed:config.allowModelDownloads===true,lastError}),
   embedQuery:async(text:string)=>{const key=String(text).normalize('NFKC').toLocaleLowerCase().trim();const cached=queryCache.get(key);if(cached)return cached;const value=(await embed([text],true))[0];if(queryCache.size>=256)queryCache.delete(queryCache.keys().next().value!);queryCache.set(key,value);return value;},
   embedDocuments:async(texts:string[])=>embed(texts,false),
+  dispose:async()=>{const pipe=pipePromise?await pipePromise.catch(()=>undefined):undefined;pipePromise=undefined;queryCache.clear();if(pipe&&typeof pipe.dispose==='function')await pipe.dispose()},
  }
 }
 
 export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
- let delegate:any,key=''
+ let delegate:any,key='';const delegates=new Set<any>()
  const create=()=>{
   const mode=['auto','local','openai','gateway','off'].includes(config.embeddingProvider)?config.embeddingProvider:'auto'
   if(mode==='off')return unavailable('off','EMBEDDING_DISABLED','语义嵌入已关闭；BM25 与图检索仍可用。')
@@ -110,7 +111,7 @@ export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:P
  }
  const current=()=>{
   const signature=JSON.stringify([config.embeddingProvider,config.embeddingBaseUrl,config.embeddingModel,config.localEmbeddingModel,config.localEmbeddingCacheDir,config.localEmbeddingDtype,config.allowRemoteModels,config.allowModelDownloads,config.apiKeyEnv,config.embeddingBatchSize,config.embeddingTimeoutMs])
-  if(signature!==key){delegate=create();key=signature}
+  if(signature!==key){delegate=create();delegates.add(delegate);key=signature}
   return delegate
  }
  return{
@@ -120,6 +121,7 @@ export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:P
   describe:async()=>current().describe(),
   embedQuery:async(text:string)=>current().embedQuery(text),
   embedDocuments:async(texts:string[])=>current().embedDocuments(texts),
+  dispose:async()=>{for(const item of delegates)await item.dispose?.();delegates.clear()},
  }
 }
 export type AgentosEmbeddingProvider=ReturnType<typeof createEmbeddingProvider>

@@ -161,7 +161,7 @@ export async function apply(ctx, config) {
         throw error;
     }
     // Own native resources before any consumer/child registration. Cordis disposes in reverse order.
-    ctx.effect(() => async () => { usage.dispose(); await backend.dispose?.(); });
+    ctx.effect(() => async () => { usage.dispose(); await backend.dispose?.(); await embeddingProvider.dispose?.(); });
     // M6 蒸馏器：capture 分支按 config.distillOnCapture 决定是否调用；
     // 与 embedding 同样按次 resolve 密钥，轮换即时生效。
     const distiller = createDistiller(ctx, resolved);

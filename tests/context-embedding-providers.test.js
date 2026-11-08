@@ -115,3 +115,13 @@ test('query embedding cache avoids duplicate remote calls',async()=>{
  assert.deepEqual(first,second)
  assert.equal(calls,1)
 })
+
+test('local provider dispose releases the Transformers pipeline and cache',async()=>{
+ let disposed=0
+ const pipeline=async()=>({tolist:()=>[[.1,.2]]})
+ pipeline.dispose=async()=>{disposed++}
+ const provider=createEmbeddingProvider({}, {...base,embeddingProvider:'local',embeddingBaseUrl:''}, {transformersLoader:async()=>({env:{},pipeline:async()=>pipeline})})
+ await provider.embedQuery('one')
+ await provider.dispose()
+ assert.equal(disposed,1)
+})
