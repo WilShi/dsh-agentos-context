@@ -171,6 +171,13 @@ export function createContextStore(options) {
         WHERE r.scope_id=s.id AND r.lifecycle<>'retired' AND (r.expires_at IS NULL OR r.expires_at>?) AND r.revision=(SELECT max(v.revision) FROM ctx_memory_revisions v WHERE v.scope_id=r.scope_id AND v.id=r.id)) AS count
         FROM ctx_scopes s ORDER BY s.id LIMIT 1001`, v.timestamp(now(), 'now'))).map(r => ({ ...r }));
     },
+    getIdempotent(scopeId, key) {
+      const validScope = v.identifier(scopeId, 'scopeId');
+      const validKey = v.identifier(key, 'idempotencyKey');
+      const replay = db.get('SELECT memory_id,revision FROM ctx_idempotency WHERE scope_id=? AND key=?', validScope, validKey);
+      if (!replay) return undefined;
+      return decode(db.get('SELECT record_json FROM ctx_memory_revisions WHERE scope_id=? AND id=? AND revision=?', validScope, replay.memory_id, replay.revision));
+    },
     saveMemory(input) {
       const data = v.objectInput(input, ['scopeId', 'content', 'kind', 'layer', 'importance', 'expiresAt', 'lifecycle', 'source', 'metadata', 'idempotencyKey', 'validFrom', 'validTo', 'entityIds']);
       const scopeId = v.identifier(data.scopeId, 'scopeId');

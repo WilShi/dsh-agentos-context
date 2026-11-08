@@ -1,6 +1,6 @@
 {
   "name": "@wilshi/dsh-agentos-context",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "description": "agentOS context — local-first agent memory, hybrid retrieval and source-backed knowledge workbench",
   "type": "module",
   "license": "MIT",
@@ -36,7 +36,8 @@
     "docs/RELEASE-0.10.2.md",
     "docs/RELEASE-0.10.3.md",
     "docs/RELEASE-0.10.4.md",
-    "docs/RELEASE-0.10.5.md"
+    "docs/RELEASE-0.10.5.md",
+    "docs/RELEASE-0.10.6.md"
   ],
   "engines": {
     "node": ">=22.19.0"

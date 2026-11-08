@@ -142,12 +142,12 @@ export async function apply(ctx, config) {
         contextService = createContextService({ store: contextStore, legacy: legacyBackend, config: resolved, sessions: ctx.sessions, vectorIndex, observability, defaultScope: () => resolved.scopeId || "local:default" });
         backend = createBackendBridge({ service: contextService, legacy: legacyBackend, defaultScope: () => resolved.scopeId || "local:default", config: resolved });
         usage = createUsageTracker(ctx, contextStore);
-        let backfillSerial = Promise.resolve(), lastBackfillModel;
+        let backfillSerial = Promise.resolve(), lastBackfillKey;
         const scheduleBackfill = () => {
             if (!vectorIndex || typeof vectorIndex.backfill !== 'function') return backfillSerial;
-            const modelName = embeddingProvider.getModelName();
-            if (modelName === lastBackfillModel) return backfillSerial;
-            lastBackfillModel = modelName;
+            const backfillKey = JSON.stringify([resolved.embeddingProvider, resolved.embeddingBaseUrl, resolved.embeddingModel, resolved.localEmbeddingModel, resolved.localEmbeddingDtype, resolved.localEmbeddingCacheDir]);
+            if (backfillKey === lastBackfillKey) return backfillSerial;
+            lastBackfillKey = backfillKey;
             backfillSerial = backfillSerial.then(async () => {
                 if (await embeddingProvider.isConfigured() !== true) return;
                 const scopes = await contextService.listScopes();

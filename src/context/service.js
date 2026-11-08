@@ -249,6 +249,10 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   if(lifecycle==='active'&&!temporal(input))for(const [id,row]of out)if(!active(row))out.delete(id);
   return [...out.values()].sort((a,b)=>(b.recordedAt??0)-(a.recordedAt??0)).slice(0,limit);
  }
+ function getIdempotent(input){
+  if(!input?.idempotencyKey||typeof store.getIdempotent!=='function')return undefined;
+  return store.getIdempotent(scope(input),input.idempotencyKey);
+ }
  function saveMemory(input,origin={actorRole:'unknown',kind:'record'}){
    const scopeId=scope(input);if(typeof input.content!=='string'||!input.content.trim())throw fail('INVALID_INPUT','记忆内容为空');
    const sourceContent=typeof origin.sourceContent==='string'?origin.sourceContent:input.content;
@@ -555,7 +559,7 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   }
   return{entities,relations};
  }
-  const service={store,scope,getMemory,listMemories,saveMemory,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,search,maintain,
+  const service={store,scope,getMemory,listMemories,getIdempotent,saveMemory,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,search,maintain,
   warnings:()=>[legacyWarning,legacyScanWarning].filter(Boolean),
   warningDetails:()=>[...warningDetails.values()],
    async listScopes(){const map=new Map(store.listScopes().map(x=>[x.id,{...x}]));const fallback=safeScope(defaultScope());if(!map.has(fallback))map.set(fallback,{id:fallback,label:fallback,count:0});if(!config.scopeId&&!map.has(GLOBAL_SCOPE_ID))map.set(GLOBAL_SCOPE_ID,{id:GLOBAL_SCOPE_ID,label:'全局记忆',count:0});for(const row of await scanLegacy()){const id=scopeOf(row);if(config.scopeId&&id!==config.scopeId)continue;if(typeof row.id==='string'&&store.getMemory(id,row.id))continue;const current=map.get(id)??{id,label:id==='legacy:unknown'?'旧记忆（范围未记录）':id===GLOBAL_SCOPE_ID?'全局记忆':id,count:0};current.count++;map.set(id,current);}if(typeof legacy?.listKnowledgeScopes==='function'){try{for(const row of await legacy.listKnowledgeScopes({},{})){if(!row||typeof row.id!=='string'||!row.id||(config.scopeId&&row.id!==config.scopeId))continue;const current=map.get(row.id)??{id:row.id,label:row.id,count:0};current.knowledgeCount=Number.isSafeInteger(row.count)?row.count:0;current.knowledgeChunks=Number.isSafeInteger(row.chunks)?row.chunks:0;map.set(row.id,current);}}catch(error){warnKnowledge('scopes',error);}}const global=map.get(GLOBAL_SCOPE_ID);if(global)global.label='全局记忆';return [...map.values()];},

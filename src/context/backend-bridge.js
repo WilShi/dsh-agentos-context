@@ -43,6 +43,13 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
   const key=input.idempotencyKey??(trusted?.lineageId?'capture:'+createHash('sha256').update(scopeOf(input)+'|'+trusted.lineageId+'|'+input.content).digest('hex'):undefined);
   const scopeId=scopeOf(input),kind=kinds.has(input.kind)?input.kind:kinds.has(category)?category:input.sourceType==='task-outcome'?'outcome':'note';
   const placement=placementFor(input,trusted,config),metadata={...untrustedMetadata(input.metadata),sourceType:input.sourceType??'tool-record'};
+  if(key&&typeof service.getIdempotent==='function'){
+   const replay=service.getIdempotent({scopeId,idempotencyKey:key});
+   if(replay){
+    const result=service.saveMemory({scopeId,content:input.content,kind,metadata,...placement,...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{}),idempotencyKey:key}, {...origin,...placement});
+    return {ids:[result.id],revision:result.revision};
+   }
+  }
   if(config.autoConsolidate!==false&&config.dedupEnabled===true&&typeof service.search==='function'&&typeof input.content==='string'){
    try{
     const normalized=input.content.trim().replace(/\s+/gu,' ').toLocaleLowerCase();

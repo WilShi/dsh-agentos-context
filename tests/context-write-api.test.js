@@ -8,8 +8,8 @@ import {registerTools} from '../src/tools.js'
 test('public memory_save supports kind, layer, importance, validity and idempotency; revisions are optimistic',async t=>{
  const store=createContextStore({dbPath:':memory:'})
  const legacy={list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}
- const service=createContextService({store,legacy,config:{},defaultScope:()=> 'local:C:/project'})
- const backend=createBackendBridge({service,legacy,config:{},defaultScope:()=> 'local:C:/project'})
+ const service=createContextService({store,legacy,config:{autoConsolidate:true,dedupEnabled:true},defaultScope:()=> 'local:C:/project'})
+ const backend=createBackendBridge({service,legacy,config:{autoConsolidate:true,dedupEnabled:true},defaultScope:()=> 'local:C:/project'})
  t.after(()=>service.close())
  const tools=[]
  registerTools({tools:{register(tool){tools.push(tool);return()=>{}}}},{backend,config:{scopeId:'',maxRecallItems:8,maxBytes:8000,timeoutMs:1000}},tool=>tool)
@@ -23,6 +23,7 @@ test('public memory_save supports kind, layer, importance, validity and idempote
  const duplicate=await tools.find(tool=>tool.name==='memory_save').execute({content:'Prefer concise answers',kind:'preference',layer:'semantic',importance:.8,validFrom:now-1000,validTo:now+100000,idempotencyKey:'pref-1'},execution)
  assert.equal(duplicate.ok,true,JSON.stringify(duplicate))
  assert.equal(duplicate.data.ids[0],id)
+ assert.equal(store.getMemory('local:C:/project',id).revision,1,'idempotent replay must not reinforce or advance revision')
  const revised=await tools.find(tool=>tool.name==='memory_revise').execute({id,content:'Prefer very concise answers',reason:'clarify',expectedRevision:1},execution)
  assert.equal(revised.ok,true)
  const stale=await tools.find(tool=>tool.name==='memory_revise').execute({id,content:'stale overwrite',expectedRevision:1},execution)
