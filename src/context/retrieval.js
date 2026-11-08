@@ -45,11 +45,22 @@ export function temporalActive(row,at=Date.now()){
  return true;
 }
 function scopeKey(memory){return String(memory?.scopeId??'')+'\0'+memory?.id;}
+function canonical(value){
+ if(Array.isArray(value))return value.map(canonical);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+ return value;
+}
+function sameMemory(left,right){
+ const fields=['scopeId','id','revision','content','kind','layer','importance','expiresAt','lifecycle','epistemic','validFrom','validTo','metadata'];
+ return JSON.stringify(canonical(Object.fromEntries(fields.map(key=>[key,left?.[key]??null]))))===JSON.stringify(canonical(Object.fromEntries(fields.map(key=>[key,right?.[key]??null]))));
+}
+function revisionConflict(){return Object.assign(new Error('Conflicting memory revision'),{code:'VERSION_CONFLICT'});}
 function buildDocs(memories){
  const latest=new Map();
  for(const memory of memories){
   if(!memory||typeof memory.id!=='string'||typeof memory.content!=='string')continue;
   const revision=Number.isSafeInteger(memory.revision)?memory.revision:1,key=scopeKey(memory),previous=latest.get(key);
+  if(previous&&revision===previous.revision&&!sameMemory(previous.memory,memory))throw revisionConflict();
   if(!previous||revision>previous.revision)latest.set(key,{memory,revision});
  }
  const docs=[],df=new Map(),revisions=new Map();let total=0;
@@ -65,13 +76,18 @@ export function createBm25Index(memories,options={}){
  const {docs,df,total,revisions}=buildDocs(memories),k1=options.k1??1.2,b=options.b??0.75;
  let average=docs.length?total/docs.length:0,totalLength=total;
  const idf=token=>{const N=docs.length;return Math.log(1+(N-(df.get(token)??0)+.5)/((df.get(token)??0)+.5));};
+ const detach=index=>{
+  const [doc]=docs.splice(index,1);totalLength-=doc.length;
+  for(const token of doc.tf.keys()){const next=(df.get(token)??0)-1;if(next>0)df.set(token,next);else df.delete(token);}
+  average=docs.length?totalLength/docs.length:0;
+ };
  const remove=(id,options={})=>{
   const scopeId=options.scopeId,tombstone=Number.isSafeInteger(options.revision)?options.revision:undefined;
   let removed=false;
   for(let index=docs.length-1;index>=0;index--)if(docs[index].memory.id===id&&(scopeId===undefined||docs[index].memory.scopeId===scopeId)){
-   const [doc]=docs.splice(index,1),key=scopeKey(doc.memory),current=revisions.get(key)??1;
-   revisions.set(key,Math.max(current,tombstone??current));totalLength-=doc.length;removed=true;
-   for(const token of doc.tf.keys()){const next=(df.get(token)??0)-1;if(next>0)df.set(token,next);else df.delete(token);}
+   const key=scopeKey(docs[index].memory),current=revisions.get(key)??1;
+   if(tombstone!==undefined&&current>tombstone)continue;
+   detach(index);revisions.set(key,Math.max(current,tombstone??current));removed=true;
   }
   if(!removed&&tombstone!==undefined&&scopeId!==undefined){const key=scopeKey({id,scopeId}),current=revisions.get(key)??0;if(tombstone>current){revisions.set(key,tombstone);return true;}}
   average=docs.length?totalLength/docs.length:0;return removed;
@@ -80,8 +96,8 @@ export function createBm25Index(memories,options={}){
   if(!memory||typeof memory.id!=='string'||typeof memory.content!=='string')return false;
   const key=scopeKey(memory),revision=Number.isSafeInteger(memory.revision)?memory.revision:1,current=revisions.get(key)??0;
   if(revision<current)return false;
-  if(revision===current){const existing=docs.find(doc=>scopeKey(doc.memory)===key);return existing?.memory.content===memory.content;}
-  remove(memory.id,{scopeId:memory.scopeId});
+  if(revision===current){const existing=docs.find(doc=>scopeKey(doc.memory)===key);if(!existing)return false;if(sameMemory(existing.memory,memory))return true;throw revisionConflict();}
+  for(let index=docs.length-1;index>=0;index--)if(scopeKey(docs[index].memory)===key)detach(index);
   const tokens=tokenize(memory.content),tf=new Map();
   for(const token of tokens)tf.set(token,(tf.get(token)??0)+1);
   for(const token of tf.keys())df.set(token,(df.get(token)??0)+1);

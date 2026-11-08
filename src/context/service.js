@@ -163,12 +163,28 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  const invalidateRetrieval=scopeId=>{retrievalCache.delete(scopeId);};
  const updateRetrieval=(scopeId,row)=>{const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.upsert!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.upsert(row);if(version!==undefined)cached.scopeVersion=version;};
  const removeRetrieval=(scopeId,id,revision)=>{const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.remove!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.remove(id,{scopeId,revision});if(version!==undefined)cached.scopeVersion=version;};
+ function retrievalDocuments(scopeId){
+  if(typeof store.listMemoriesForExport==='function'){
+   const rows=[];let afterRecordedAt,afterId;
+   for(;;){
+    const page=store.listMemoriesForExport({scopeId,limit:500,...(afterRecordedAt!==undefined?{afterRecordedAt,afterId}:{})});
+    for(const row of page)if(temporalActive(row))rows.push(row);
+    if(page.length<500)break;
+    const last=page[page.length-1];
+    if(last.recordedAt===afterRecordedAt&&last.id===afterId)throw fail('STORE_FAILURE','retrieval pagination did not advance');
+    afterRecordedAt=last.recordedAt;afterId=last.id;
+    if(rows.length>100000)throw fail('STORE_FAILURE','retrieval corpus exceeds safety limit');
+   }
+   return rows;
+  }
+  return typeof store.listRetrievalMemories==='function'
+   ?store.listRetrievalMemories({scopeId,limit:20000})
+   :store.listMemories({scopeId,lifecycle:'active',limit:500});
+ }
  function retrievalFor(scopeId){
   const version=store.getScopeVersion?.(scopeId),cached=retrievalCache.get(scopeId);
   if(cached&&(version===undefined||cached.scopeVersion===version))return cached;
-  const documents=typeof store.listRetrievalMemories==='function'
-   ?store.listRetrievalMemories({scopeId,limit:20000})
-   :store.listMemories({scopeId,lifecycle:'active',limit:500});
+  const documents=retrievalDocuments(scopeId);
   const retriever=createRetriever(documents);
   if(version!==undefined)retriever.scopeVersion=version;
   retrievalCache.set(scopeId,retriever);

@@ -6,9 +6,9 @@ import {createContextService} from '../src/context/service.js'
 test('prewarmed cache updates incrementally without rereading the full corpus',async t=>{
  const store=createContextStore({dbPath:':memory:'})
  let reads=0
- const original=store.listRetrievalMemories
+ const original=store.listMemoriesForExport
  const countingStore=Object.create(store)
- Object.defineProperty(countingStore,'listRetrievalMemories',{value:input=>{reads++;return original(input)},configurable:true})
+ Object.defineProperty(countingStore,'listMemoriesForExport',{value:input=>{reads++;return original(input)},configurable:true})
  const legacy={list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}
  const service=createContextService({store:countingStore,legacy,config:{},defaultScope:()=> 'local:test'})
  t.after(()=>service.close())
@@ -37,4 +37,17 @@ test('a prewarmed service refreshes after another writer changes the shared stor
  const hits=await service.search({scopeId:'local:test',query:'external writer',limit:5})
  assert.equal(hits.length,1)
  assert.equal(hits[0].content,'external writer fact')
+})
+
+test('cold retrieval pages past the interactive 500-row limit',async t=>{
+ const store=createContextStore({dbPath:':memory:'})
+ const legacy={list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}
+ const service=createContextService({store,legacy,config:{},defaultScope:()=> 'local:test'})
+ t.after(()=>service.close())
+ for(let i=0;i<500;i++)service.saveMemory({scopeId:'local:test',content:'shared project fact '+i,kind:'fact'})
+ service.saveMemory({scopeId:'local:test',content:'final unique fact',kind:'fact'})
+ service.prewarm('local:test')
+ const hits=await service.search({scopeId:'local:test',query:'final unique',limit:5})
+ assert.equal(hits.length,1)
+ assert.equal(hits[0].content,'final unique fact')
 })

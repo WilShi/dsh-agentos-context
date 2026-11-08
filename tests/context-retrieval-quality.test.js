@@ -103,7 +103,7 @@ test('missing-id removal does not block first add, scope ids stay independent, a
  assert.equal(empty.remove('new-id'),false)
  assert.equal(empty.upsert({id:'new-id',revision:1,content:'first'}),true)
  assert.equal(empty.upsert({id:'new-id',revision:1,content:'first'}),true)
- assert.equal(empty.upsert({id:'new-id',revision:1,content:'different'}),false)
+ assert.throws(()=>empty.upsert({id:'new-id',revision:1,content:'different'}),{code:'VERSION_CONFLICT'})
  const scoped=createBm25Index([
   {id:'same',scopeId:'local:a',revision:1,content:'alpha'},
   {id:'same',scopeId:'local:b',revision:1,content:'beta'},
@@ -113,4 +113,22 @@ test('missing-id removal does not block first add, scope ids stay independent, a
  assert.equal(scoped.upsert({id:'same',scopeId:'local:a',revision:3,content:'retired'}),false)
  assert.equal(scoped.upsert({id:'same',scopeId:'local:a',revision:4,content:'next'}),true)
  assert.equal(scoped.search('beta').length,1)
+})
+
+test('stale tombstones cannot delete newer revisions and replacement is exact-scope',()=>{
+ const index=createBm25Index([
+  {id:'same',scopeId:'local:a',revision:3,content:'new alpha',lifecycle:'active'},
+  {id:'same',scopeId:'local:b',revision:1,content:'beta',lifecycle:'active'},
+ ])
+ assert.equal(index.remove('same',{scopeId:'local:a',revision:2}),false)
+ assert.equal(index.size,2)
+ assert.equal(index.upsert({id:'same',scopeId:'local:a',revision:3,content:'new alpha',lifecycle:'active'}),true)
+ assert.throws(()=>index.upsert({id:'same',scopeId:'local:a',revision:3,content:'new alpha',lifecycle:'retired'}),{code:'VERSION_CONFLICT'})
+ const mixed=createBm25Index([{id:'same',revision:1,content:'unscoped'}])
+ mixed.upsert({id:'same',scopeId:'local:b',revision:2,content:'scoped beta'})
+ assert.equal(mixed.size,2)
+ assert.throws(()=>createBm25Index([
+  {id:'x',revision:1,content:'same',lifecycle:'active'},
+  {id:'x',revision:1,content:'same',lifecycle:'retired'},
+ ]),{code:'VERSION_CONFLICT'})
 })

@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.13 (2026-11-08)
+- Hardens scoped revision tombstones, exact-scope replacement, full revision identity and complete paginated cold loading.
+
 ## 0.10.12 (2026-11-08)
 - Incremental, revision-safe scoped BM25 indexes with startup prewarm, temporal prefiltering, tombstones and cross-writer cache freshness.
 
