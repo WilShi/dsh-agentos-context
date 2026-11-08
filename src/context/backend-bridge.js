@@ -46,7 +46,18 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
   if(key&&typeof service.getIdempotent==='function'){
    const replay=service.getIdempotent({scopeId,idempotencyKey:key});
    if(replay){
-    const result=service.saveMemory({scopeId,content:input.content,kind,metadata,...placement,...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{}),idempotencyKey:key}, {...origin,...placement});
+    const replayMetadata={...metadata};
+    if(replay.metadata?.candidateFor)replayMetadata.candidateFor=replay.metadata.candidateFor;
+    const sameRequest=replay.content===input.content&&replay.kind===kind&&replay.layer===placement.layer&&replay.importance===placement.importance
+     &&(replay.validFrom??null)===(input.validFrom??null)&&(replay.validTo??null)===(input.validTo??null)
+     &&(input.expiresAt===undefined||replay.expiresAt===input.expiresAt)
+     &&JSON.stringify(Object.entries(replayMetadata).sort())===JSON.stringify(Object.entries(replay.metadata??{}).sort())
+     &&JSON.stringify([...(input.entityIds??[])].sort())===JSON.stringify([...(replay.entityIds??input.entityIds??[])].sort());
+    const replayPlacement={...placement,expiresAt:replay.expiresAt};
+    const result=service.saveMemory(sameRequest
+     ?{scopeId,content:replay.content,kind:replay.kind,metadata:replay.metadata,...replayPlacement,...(replay.validFrom!==null&&replay.validFrom!==undefined?{validFrom:replay.validFrom}:{}),...(replay.validTo!==null&&replay.validTo!==undefined?{validTo:replay.validTo}:{}),...(Array.isArray(replay.entityIds??input.entityIds)?{entityIds:replay.entityIds??input.entityIds}:{}),idempotencyKey:key}
+     :{scopeId,content:input.content,kind,metadata,...placement,...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{}),idempotencyKey:key},
+     {...origin,...replayPlacement,...(sameRequest?{lifecycle:replay.lifecycle}:{})});
     return {ids:[result.id],revision:result.revision};
    }
   }
@@ -56,6 +67,7 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
     const literal=await service.listMemories({scopeId,query:input.content,lifecycle:'active',limit:50},opts);
     const exact=literal.find(row=>!row.legacy&&typeof row.content==='string'&&row.content.trim().replace(/\s+/gu,' ').toLocaleLowerCase()===normalized);
     const sameCapture=exact&&typeof metadata.captureId==='string'&&exact.metadata?.captureId===metadata.captureId;
+    if(exact&&!sameCapture&&key!==undefined&&input.idempotencyKey===key)return{ids:[exact.id],revision:exact.revision,deduped:'existing'};
     if(exact&&!sameCapture&&typeof service.reinforceMemory==='function'){
      const result=await service.reinforceMemory({scopeId,id:exact.id,expectedRevision:exact.revision,...reinforcementPlacement(exact,config),reason:'Repeated supporting observation.'},origin,opts);
      return{ids:[result.id],revision:result.revision,deduped:'reinforced'};

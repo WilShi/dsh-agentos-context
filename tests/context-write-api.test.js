@@ -31,3 +31,22 @@ test('public memory_save supports kind, layer, importance, validity and idempote
  const retired=await tools.find(tool=>tool.name==='memory_retire').execute({id,reason:'done',expectedRevision:2},execution)
  assert.equal(retired.ok,true)
 })
+
+test('idempotent replay does not reinforce exact duplicates and tolerates candidate placement',async t=>{
+ const store=createContextStore({dbPath:':memory:'})
+ const legacy={list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}
+ const config={autoConsolidate:true,dedupEnabled:true}
+ const service=createContextService({store,legacy,config,defaultScope:()=> 'local:test'})
+ const backend=createBackendBridge({service,legacy,config,defaultScope:()=> 'local:test'})
+ t.after(()=>service.close())
+ const first=await backend.remember({scopeId:'local:test',content:'exact existing memory',kind:'fact',layer:'semantic'})
+ const replay1=await backend.remember({scopeId:'local:test',content:'exact existing memory',kind:'fact',layer:'semantic',idempotencyKey:'exact-replay'})
+ const replay2=await backend.remember({scopeId:'local:test',content:'exact existing memory',kind:'fact',layer:'semantic',idempotencyKey:'exact-replay'})
+ assert.deepEqual(replay1.ids,first.ids);assert.deepEqual(replay2.ids,first.ids)
+ assert.equal(store.getMemory('local:test',first.ids[0]).revision,1)
+ service.saveMemory({scopeId:'local:test',content:'candidate replay memory',kind:'preference',layer:'semantic',importance:.8,metadata:{purpose:'candidate',candidateFor:'memory:near',sourceType:'tool-record'},idempotencyKey:'candidate-replay'}, {actorRole:'tool',kind:'tool-record',lifecycle:'candidate',complete:true})
+ const candidate=await backend.remember({scopeId:'local:test',content:'candidate replay memory',kind:'preference',layer:'semantic',importance:.8,metadata:{purpose:'candidate'},idempotencyKey:'candidate-replay'})
+ assert.equal(candidate.ids.length,1)
+ assert.equal(store.getMemory('local:test',candidate.ids[0]).lifecycle,'candidate')
+ assert.equal(store.getMemory('local:test',candidate.ids[0]).revision,1)
+})
