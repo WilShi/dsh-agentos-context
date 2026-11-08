@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.14 (2026-11-08)
+- Unifies recency/provenance identity and warm/cold index membership; future-valid records activate without a rebuild.
+
 ## 0.10.13 (2026-11-08)
 - Hardens scoped revision tombstones, exact-scope replacement, full revision identity and complete paginated cold loading.
 

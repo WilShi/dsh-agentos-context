@@ -51,3 +51,22 @@ test('cold retrieval pages past the interactive 500-row limit',async t=>{
  assert.equal(hits.length,1)
  assert.equal(hits[0].content,'final unique fact')
 })
+
+test('invalidation preserves identical warm and cold BM25 statistics and future validity activates without rebuild',async t=>{
+ const store=createContextStore({dbPath:':memory:'})
+ const legacy={list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}
+ const warm=createContextService({store,legacy,config:{},defaultScope:()=> 'local:test'})
+ const cold=createContextService({store,legacy,config:{},defaultScope:()=> 'local:test'})
+ t.after(()=>warm.close());t.after(()=>cold.close())
+ const first=warm.saveMemory({scopeId:'local:test',content:'alpha project detail',kind:'fact'})
+ warm.saveMemory({scopeId:'local:test',content:'other project detail',kind:'fact'})
+ warm.prewarm('local:test')
+ await warm.invalidateMemory({scopeId:'local:test',id:first.id,expectedRevision:1,validFrom:Date.now()-10000,validTo:Date.now()-1000,reason:'invalidate for comparison'},{actorRole:'human'})
+ const warmHits=await warm.search({scopeId:'local:test',query:'other project',limit:5})
+ const coldHits=await cold.search({scopeId:'local:test',query:'other project',limit:5})
+ assert.deepEqual(warmHits.map(hit=>({id:hit.id,score:hit.metadata.retrievalScore})),coldHits.map(hit=>({id:hit.id,score:hit.metadata.retrievalScore})))
+ const future=warm.saveMemory({scopeId:'local:test',content:'future activation fact',kind:'fact',validFrom:Date.now()+40})
+ assert.equal((await warm.search({scopeId:'local:test',query:'future activation',limit:5})).length,0)
+ await new Promise(resolve=>setTimeout(resolve,70))
+ assert.equal((await warm.search({scopeId:'local:test',query:'future activation',limit:5}))[0].id,future.id)
+})

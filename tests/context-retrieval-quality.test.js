@@ -132,3 +132,12 @@ test('stale tombstones cannot delete newer revisions and replacement is exact-sc
   {id:'x',revision:1,content:'same',lifecycle:'retired'},
  ]),{code:'VERSION_CONFLICT'})
 })
+
+test('same-revision recency and provenance conflicts are rejected',()=>{
+ const index=createBm25Index([{id:'x',revision:3,content:'same',recordedAt:1}])
+ assert.throws(()=>index.upsert({id:'x',revision:3,content:'same',recordedAt:999}),{code:'VERSION_CONFLICT'})
+ assert.throws(()=>createBm25Index([
+  {id:'x',revision:3,content:'same',recordedAt:1},
+  {id:'x',revision:3,content:'same',recordedAt:999},
+ ]),{code:'VERSION_CONFLICT'})
+})

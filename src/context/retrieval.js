@@ -51,7 +51,7 @@ function canonical(value){
  return value;
 }
 function sameMemory(left,right){
- const fields=['scopeId','id','revision','content','kind','layer','importance','expiresAt','lifecycle','epistemic','validFrom','validTo','metadata'];
+ const fields=['scopeId','id','revision','content','kind','layer','importance','expiresAt','lifecycle','epistemic','validFrom','validTo','recordedAt','timestamp','sourceId','source','metadata'];
  return JSON.stringify(canonical(Object.fromEntries(fields.map(key=>[key,left?.[key]??null]))))===JSON.stringify(canonical(Object.fromEntries(fields.map(key=>[key,right?.[key]??null]))));
 }
 function revisionConflict(){return Object.assign(new Error('Conflicting memory revision'),{code:'VERSION_CONFLICT'});}

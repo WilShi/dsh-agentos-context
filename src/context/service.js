@@ -161,14 +161,14 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  // do not open a write transaction on every call (HOST-REVIEW M10).
  const MAINTAIN_INTERVAL_MS=60_000,lastMaintained=new Map(),retrievalCache=new Map();
  const invalidateRetrieval=scopeId=>{retrievalCache.delete(scopeId);};
- const updateRetrieval=(scopeId,row)=>{const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.upsert!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.upsert(row);if(version!==undefined)cached.scopeVersion=version;};
+ const updateRetrieval=(scopeId,row)=>{if(row?.lifecycle!=='active'){removeRetrieval(scopeId,row.id,row.revision);return;}const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.upsert!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.upsert(row);if(version!==undefined)cached.scopeVersion=version;};
  const removeRetrieval=(scopeId,id,revision)=>{const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.remove!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.remove(id,{scopeId,revision});if(version!==undefined)cached.scopeVersion=version;};
  function retrievalDocuments(scopeId){
   if(typeof store.listMemoriesForExport==='function'){
    const rows=[];let afterRecordedAt,afterId;
    for(;;){
     const page=store.listMemoriesForExport({scopeId,limit:500,...(afterRecordedAt!==undefined?{afterRecordedAt,afterId}:{})});
-    for(const row of page)if(temporalActive(row))rows.push(row);
+    for(const row of page)if(row.lifecycle==='active')rows.push(row);
     if(page.length<500)break;
     const last=page[page.length-1];
     if(last.recordedAt===afterRecordedAt&&last.id===afterId)throw fail('STORE_FAILURE','retrieval pagination did not advance');
