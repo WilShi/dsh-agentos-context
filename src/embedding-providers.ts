@@ -1,9 +1,26 @@
+import {createRequire} from 'node:module'
+import {existsSync} from 'node:fs'
+import {join} from 'node:path'
 import {createGatewayEmbeddingProvider} from './gateway-embedding-provider.ts'
 import {assertTrustedGatewayBase,isLoopbackGateway,buildOpenAiEmbeddingEndpoint} from './gateway-policy.js'
 
 interface CredentialsSeam { resolve(ref:string):Promise<{value:string}|undefined> }
 interface ProviderContext { credentials?:CredentialsSeam; get?(name:'credentials'):CredentialsSeam|undefined }
 interface ProviderOptions { fetcher?:typeof fetch; transformersLoader?:()=>Promise<any> }
+export async function loadTransformersRuntime(){
+ const require=createRequire(import.meta.url)
+ const resources=(process as any).resourcesPath
+ if(typeof resources==='string'&&resources){
+  const bundledSharp=join(resources,'app.asar','dsh','node_modules','sharp')
+  if(existsSync(bundledSharp)){
+   const hostSharp=require(bundledSharp)
+   const transformersEntry=require.resolve('@huggingface/transformers')
+   const profileSharp=createRequire(transformersEntry).resolve('sharp')
+   require.cache[profileSharp]={exports:hostSharp} as any
+  }
+ }
+ return require('@huggingface/transformers')
+}
 const RETRY=new Set([408,425,429,500,502,503,504])
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms))
 const endpoint=buildOpenAiEmbeddingEndpoint
@@ -53,7 +70,7 @@ function createOpenAiProvider(ctx:ProviderContext,config:any,options:ProviderOpt
 function createLocalProvider(config:any,options:ProviderOptions={}){
  let pipePromise:Promise<any>|undefined,dimensions:number|undefined,lastError:any;const queryCache=new Map<string,number[]>();
  const model=config.localEmbeddingModel||'Xenova/multilingual-e5-small'
- const loader=options.transformersLoader??(()=>import('@huggingface/transformers'))
+ const loader=options.transformersLoader??loadTransformersRuntime
  const getPipe=()=>pipePromise??=(async()=>{
   try{
    const lib=await loader();const env=lib.env
