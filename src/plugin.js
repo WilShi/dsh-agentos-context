@@ -155,7 +155,14 @@ export async function apply(ctx, config) {
             }).catch(error => { ctx.logger.warn?.('[agentOS context] semantic backfill unavailable (' + (error?.code ?? 'EMBEDDING_UNAVAILABLE') + ')'); });
             return backfillSerial;
         };
-        setTimeout(() => void scheduleBackfill(), 0);
+        setTimeout(() => void (async () => {
+            try {
+                const scopes = await contextService.listScopes();
+                for (const scope of scopes.slice(0, 32)) contextService.prewarm?.(scope.id);
+            }
+            catch (error) { ctx.logger.warn?.('[agentOS context] BM25 prewarm unavailable (' + (error?.code ?? 'STORE_UNAVAILABLE') + ')'); }
+            await scheduleBackfill();
+        })(), 0);
     } catch (error) {
         await Promise.allSettled([Promise.resolve().then(() => vectorIndex?.close?.()), Promise.resolve().then(() => contextStore.close()), Promise.resolve().then(() => legacyBackend.dispose?.())]);
         throw error;

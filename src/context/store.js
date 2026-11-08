@@ -166,6 +166,10 @@ export function createContextStore(options) {
   }
 
   const methods = {
+    getScopeVersion(scopeId) {
+      const validScope = v.identifier(scopeId, 'scopeId');
+      return Number(db.get('SELECT COALESCE(max(seq),0) AS version FROM ctx_changes WHERE scope_id=?', validScope)?.version ?? 0);
+    },
     listScopes() {
       return boundedResult(db.all(`SELECT s.id,s.label,(SELECT count(*) FROM ctx_memory_revisions r
         WHERE r.scope_id=s.id AND r.lifecycle<>'retired' AND (r.expires_at IS NULL OR r.expires_at>?) AND r.revision=(SELECT max(v.revision) FROM ctx_memory_revisions v WHERE v.scope_id=r.scope_id AND v.id=r.id)) AS count

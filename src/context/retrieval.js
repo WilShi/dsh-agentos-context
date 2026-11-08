@@ -44,23 +44,53 @@ export function temporalActive(row,at=Date.now()){
  if(Number.isFinite(row.validTo)&&row.validTo<=at)return false;
  return true;
 }
+function scopeKey(memory){return String(memory?.scopeId??'')+'\0'+memory?.id;}
 function buildDocs(memories){
- const docs=[],df=new Map();let total=0;
+ const latest=new Map();
  for(const memory of memories){
   if(!memory||typeof memory.id!=='string'||typeof memory.content!=='string')continue;
+  const revision=Number.isSafeInteger(memory.revision)?memory.revision:1,key=scopeKey(memory),previous=latest.get(key);
+  if(!previous||revision>previous.revision)latest.set(key,{memory,revision});
+ }
+ const docs=[],df=new Map(),revisions=new Map();let total=0;
+ for(const {memory,revision} of latest.values()){
   const tokens=tokenize(memory.content),tf=new Map();
   for(const token of tokens)tf.set(token,(tf.get(token)??0)+1);
   for(const token of tf.keys())df.set(token,(df.get(token)??0)+1);
-  total+=tokens.length;docs.push({memory,tf,length:tokens.length});
+  total+=tokens.length;docs.push({memory,tf,length:tokens.length});revisions.set(scopeKey(memory),revision);
  }
- return{docs,df,average:docs.length?total/docs.length:0};
+ return{docs,df,total,revisions,average:docs.length?total/docs.length:0};
 }
 export function createBm25Index(memories,options={}){
- const {docs,df,average}=buildDocs(memories),k1=options.k1??1.2,b=options.b??0.75,N=docs.length;
- const idf=token=>Math.log(1+(N-(df.get(token)??0)+.5)/((df.get(token)??0)+.5));
- return{size:N,search(query,limit=10){
+ const {docs,df,total,revisions}=buildDocs(memories),k1=options.k1??1.2,b=options.b??0.75;
+ let average=docs.length?total/docs.length:0,totalLength=total;
+ const idf=token=>{const N=docs.length;return Math.log(1+(N-(df.get(token)??0)+.5)/((df.get(token)??0)+.5));};
+ const remove=(id,options={})=>{
+  const scopeId=options.scopeId,tombstone=Number.isSafeInteger(options.revision)?options.revision:undefined;
+  let removed=false;
+  for(let index=docs.length-1;index>=0;index--)if(docs[index].memory.id===id&&(scopeId===undefined||docs[index].memory.scopeId===scopeId)){
+   const [doc]=docs.splice(index,1),key=scopeKey(doc.memory),current=revisions.get(key)??1;
+   revisions.set(key,Math.max(current,tombstone??current));totalLength-=doc.length;removed=true;
+   for(const token of doc.tf.keys()){const next=(df.get(token)??0)-1;if(next>0)df.set(token,next);else df.delete(token);}
+  }
+  if(!removed&&tombstone!==undefined&&scopeId!==undefined){const key=scopeKey({id,scopeId}),current=revisions.get(key)??0;if(tombstone>current){revisions.set(key,tombstone);return true;}}
+  average=docs.length?totalLength/docs.length:0;return removed;
+ };
+ const upsert=memory=>{
+  if(!memory||typeof memory.id!=='string'||typeof memory.content!=='string')return false;
+  const key=scopeKey(memory),revision=Number.isSafeInteger(memory.revision)?memory.revision:1,current=revisions.get(key)??0;
+  if(revision<current)return false;
+  if(revision===current){const existing=docs.find(doc=>scopeKey(doc.memory)===key);return existing?.memory.content===memory.content;}
+  remove(memory.id,{scopeId:memory.scopeId});
+  const tokens=tokenize(memory.content),tf=new Map();
+  for(const token of tokens)tf.set(token,(tf.get(token)??0)+1);
+  for(const token of tf.keys())df.set(token,(df.get(token)??0)+1);
+  totalLength+=tokens.length;docs.push({memory,tf,length:tokens.length});revisions.set(key,revision);average=docs.length?totalLength/docs.length:0;
+  return true;
+ };
+ return{get size(){return docs.length},upsert,remove,search(query,limit=10,predicate){
   const terms=[...new Set(tokenize(query))],scored=[];
-  for(const doc of docs){let score=0,covered=0;
+  for(const doc of docs){if(predicate&&!predicate(doc.memory))continue;let score=0,covered=0;
    for(const term of terms){const f=doc.tf.get(term);if(!f)continue;covered++;
     const phraseWeight=term.includes('_')?.65:1;
     score+=phraseWeight*idf(term)*(f*(k1+1))/(f+k1*(1-b+b*(average?doc.length/average:0)));}
@@ -120,7 +150,7 @@ function augment(hit,query,now){
 }
 function rankWithIndex(index,query,options={}){
  const limit=Math.max(1,Math.min(100,options.limit??10)),now=options.now??Date.now();
- const hits=index.search(query,Math.max(limit*8,50)).filter(hit=>temporalActive(hit.memory,now));
+ const hits=index.search(query,Math.max(limit*8,50),memory=>temporalActive(memory,now));
  const ranked=hits.map(hit=>augment(hit,query,now)).sort((a,b)=>(b.metadata.rankScore??0)-(a.metadata.rankScore??0)||String(a.id).localeCompare(String(b.id)));
  return diversify(rescueTail(ranked,query,options.legacyTailWeight??DEFAULT_LEGACY_TAIL_WEIGHT,options.legacyTailQueryPattern??DEFAULT_LEGACY_TAIL_QUERY_PATTERN),limit,options.diversity??.82);
 }
@@ -162,7 +192,7 @@ export function fuseRankings(channels,options={}){
 }
 export function createRetriever(memories,options={}){
  let index=createBm25Index(memories,options);
- return{search(query,limit=10){return rankWithIndex(index,query,{...options,limit});},update(next){index=createBm25Index(next,options);},get size(){return index.size;}};
+ return{search(query,limit=10){return rankWithIndex(index,query,{...options,limit});},update(next){index=createBm25Index(next,options);},upsert(memory){return index.upsert(memory);},remove(id,options){return index.remove(id,options);},get size(){return index.size;}};
 }
 export const search=rankMemories;
 export const createRetrievalIndex=createRetriever;

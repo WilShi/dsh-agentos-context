@@ -58,3 +58,59 @@ test('inferential tail rescue preserves the top three and leaves other queries u
  const untouched=rescueTail(rows,'When does Nate call Joanna?')
  assert.deepEqual(untouched.map(row=>row.id),rows.map(row=>row.id))
 })
+
+test('incremental BM25 updates match a full rebuild after add, replace and remove',()=>{
+ const docs=Array.from({length:100},(_,i)=>({id:'doc-'+i,revision:1,content:'project alpha document '+i+' health lifestyle programming'}))
+ const incremental=createBm25Index(docs)
+ docs.push({id:'doc-new',revision:1,content:'national park outdoors hiking nature'})
+ incremental.upsert(docs.at(-1))
+ docs[0]={id:'doc-0',revision:2,content:'political leaning liberal community support'}
+ incremental.upsert(docs[0])
+ const removed=docs.splice(5,1)[0]
+ assert.equal(incremental.remove(removed.id),true)
+ const rebuilt=createBm25Index(docs)
+ for(const query of ['health lifestyle','national park','political support','missing phrase']){
+  const left=incremental.search(query,10),right=rebuilt.search(query,10)
+  assert.deepEqual(left.map(x=>x.id),right.map(x=>x.id))
+  for(let i=0;i<left.length;i++)assert.ok(Math.abs(left[i].score-right[i].score)<1e-12)
+ }
+ assert.equal(incremental.size,docs.length)
+})
+
+test('index rejects stale revisions and cold duplicate ids retain only latest content',()=>{
+ const index=createBm25Index([{id:'x',revision:1,content:'oldtoken'},{id:'x',revision:2,content:'newtoken'}])
+ assert.equal(index.size,1)
+ assert.equal(index.search('oldtoken').length,0)
+ assert.equal(index.search('newtoken').length,1)
+ assert.equal(index.upsert({id:'x',revision:1,content:'oldtoken'}),false)
+ index.remove('x')
+ assert.equal(index.upsert({id:'x',revision:1,content:'oldtoken'}),false)
+ assert.equal(index.upsert({id:'x',revision:3,content:'latesttoken'}),true)
+ assert.equal(index.size,1)
+ assert.equal(index.search('latesttoken').length,1)
+})
+
+test('temporal filtering happens before candidate truncation',()=>{
+ const expired=Array.from({length:51},(_,i)=>({id:'expired-'+i,revision:1,content:'shared health problems',importance:1,expiresAt:Date.now()-1000}))
+ const valid={id:'valid',revision:1,content:'shared health problems',importance:0,expiresAt:null}
+ const hits=rankMemories('shared health',[...expired,valid],{limit:10})
+ assert.equal(hits.length,1)
+ assert.equal(hits[0].id,'valid')
+})
+
+test('missing-id removal does not block first add, scope ids stay independent, and tombstones advance',()=>{
+ const empty=createBm25Index([])
+ assert.equal(empty.remove('new-id'),false)
+ assert.equal(empty.upsert({id:'new-id',revision:1,content:'first'}),true)
+ assert.equal(empty.upsert({id:'new-id',revision:1,content:'first'}),true)
+ assert.equal(empty.upsert({id:'new-id',revision:1,content:'different'}),false)
+ const scoped=createBm25Index([
+  {id:'same',scopeId:'local:a',revision:1,content:'alpha'},
+  {id:'same',scopeId:'local:b',revision:1,content:'beta'},
+ ])
+ assert.equal(scoped.size,2)
+ assert.equal(scoped.remove('same',{scopeId:'local:a',revision:3}),true)
+ assert.equal(scoped.upsert({id:'same',scopeId:'local:a',revision:3,content:'retired'}),false)
+ assert.equal(scoped.upsert({id:'same',scopeId:'local:a',revision:4,content:'next'}),true)
+ assert.equal(scoped.search('beta').length,1)
+})

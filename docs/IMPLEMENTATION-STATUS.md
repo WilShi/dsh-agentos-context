@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.12 (2026-11-08)
+- Incremental, revision-safe scoped BM25 indexes with startup prewarm, temporal prefiltering, tombstones and cross-writer cache freshness.
+
 ## 0.10.11 (2026-11-08)
 - Upgrades Transformers to 4.3.2 and pins runtime ONNX Runtime to 1.31.1; real int8 inference followed by process.exit(0) succeeds without SIGABRT.
 
