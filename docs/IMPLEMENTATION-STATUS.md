@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.10.11 (2026-11-08)
+- Upgrades Transformers to 4.3.2 and pins runtime ONNX Runtime to 1.31.1; real int8 inference followed by process.exit(0) succeeds without SIGABRT.
+
 ## 0.10.9 (2026-11-08)
 - Query-scoped legacy tail rescue restores open-domain R@10 to 82.6% without lowering overall R@1/R@3 or other categories.
 

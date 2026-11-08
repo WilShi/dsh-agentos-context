@@ -9,13 +9,17 @@ interface ProviderContext { credentials?:CredentialsSeam; get?(name:'credentials
 interface ProviderOptions { fetcher?:typeof fetch; transformersLoader?:()=>Promise<any> }
 export async function loadTransformersRuntime(){
  const require=createRequire(import.meta.url)
+ const transformersEntry=require.resolve('@huggingface/transformers')
+ const transformersRequire=createRequire(transformersEntry)
+ const safeOrt=require('onnxruntime-node')
+ const nestedOrt=transformersRequire.resolve('onnxruntime-node')
+ if(nestedOrt!==require.resolve('onnxruntime-node'))require.cache[nestedOrt]={exports:safeOrt} as any
  const resources=(process as any).resourcesPath
  if(typeof resources==='string'&&resources){
   const bundledSharp=join(resources,'app.asar','dsh','node_modules','sharp')
   if(existsSync(bundledSharp)){
    const hostSharp=require(bundledSharp)
-   const transformersEntry=require.resolve('@huggingface/transformers')
-   const profileSharp=createRequire(transformersEntry).resolve('sharp')
+   const profileSharp=transformersRequire.resolve('sharp')
    require.cache[profileSharp]={exports:hostSharp} as any
   }
  }
