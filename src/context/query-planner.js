@@ -27,6 +27,8 @@ function dayFloor(at){const d=new Date(at);return Date.UTC(d.getUTCFullYear(),d.
 export function extractTimeRange(query,now=0){
  const raw=String(query??'').normalize('NFKC'),text=raw.toLocaleLowerCase(),at=epoch(now),today=dayFloor(at),date=new Date(today),y=date.getUTCFullYear(),m=date.getUTCMonth();
  let match;
+ if((match=raw.match(/\bweek\s+before\s+(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+((?:19|20)\d{2})\b/iu))){const end=dayRange(Number(match[3]),MONTHS[match[2].toLocaleLowerCase()]+1,Number(match[1]),match[0]);return range(end.from-7*DAY,end.from,match[0],'week-before');}
+ if((match=raw.match(/\blast\s+week\s+of\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+((?:19|20)\d{2})\b/iu))){const last=Date.UTC(Number(match[2]),MONTHS[match[1].toLocaleLowerCase()]+1,0);return range(last-6*DAY,last+DAY,match[0],'last-week-of-month');}
  if((match=raw.match(/(?:最近|过去)(\d{1,4})天/u))||(match=raw.match(/\b(?:past|last)\s+(\d{1,4})\s+days?\b/iu))){const days=Math.max(1,Math.min(3660,Number(match[1])));return range(today-(days-1)*DAY,today+DAY,match[0],'relative-day');}
  if(/\bbetween\s+((?:19|20)\d{2})\s+and\s+((?:19|20)\d{2})\b/iu.test(raw)){match=raw.match(/\bbetween\s+((?:19|20)\d{2})\s+and\s+((?:19|20)\d{2})\b/iu);return range(Date.UTC(Number(match[1]),0,1),Date.UTC(Number(match[2])+1,0,1),match[0],'year-range');}
  if((match=raw.match(/((?:19|20)\d{2})年?\s*(?:至|到|—|–)\s*((?:19|20)\d{2})年/u)))return range(Date.UTC(Number(match[1]),0,1),Date.UTC(Number(match[2])+1,0,1),match[0],'year-range');

@@ -55,7 +55,7 @@ function legacyMemory(row){
 const temporal=x=>x?.knownAt!==undefined||x?.validAt!==undefined;
 const limitOf=x=>Number.isSafeInteger(x)&&x>0?Math.min(x,500):100;
 function active(row,at=Date.now(),includeDisputed=false,includeHistorical=false){return temporalActive(row,at,includeDisputed,includeHistorical);}
-function inQueryTime(row,range){if(!range)return true;const from=Number.isFinite(row.validFrom)?row.validFrom:row.recordedAt;const to=Number.isFinite(row.validTo)?row.validTo:Infinity;if(Number.isFinite(range.to)&&from>=range.to)return false;if(Number.isFinite(range.from)&&to<range.from)return false;return true;}
+function inQueryTime(row,range){if(!range)return true;const hasValidity=Number.isFinite(row.validFrom)||Number.isFinite(row.validTo);if(!hasValidity)return true;const from=Number.isFinite(row.validFrom)?row.validFrom:-Infinity;const to=Number.isFinite(row.validTo)?row.validTo:Infinity;if(Number.isFinite(range.to)&&from>=range.to)return false;if(Number.isFinite(range.from)&&to<range.from)return false;return true;}
 function warnKnowledge(operation,error){
  const code=typeof error?.code==='string'?error.code:'UNKNOWN';
  const message=typeof error?.message==='string'?error.message:String(error);

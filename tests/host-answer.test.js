@@ -32,6 +32,26 @@ test('host answerer rejects malformed output and truncation', async () => {
   await assert.rejects(truncated.answer({query:'test',evidence:[]}), {code:'DISTILL_MAX_TOKENS'})
 })
 
+test('host judge returns semantic correctness and unsupported additions', async () => {
+  const payload = JSON.stringify({correct:true,supported:false,citationSupported:false,unsupportedClaims:['extra claim'],explanation:'one addition lacks evidence'})
+  const answerer = createHostAnswerer({llm:hostWithText(payload)}, base)
+  const result = await answerer.judge({question:'When?',expectedAnswer:'October 19, 2022',answer:'19 October 2022',evidence:[],citations:[]})
+  assert.equal(result.correct, true)
+  assert.equal(result.supported, false)
+  assert.deepEqual(result.unsupportedClaims, ['extra claim'])
+})
+
+test('answer/judge RPC uses the independent host judge', async () => {
+  const store = createContextStore({dbPath:':memory:'})
+  const service = createContextService({store, legacy:{list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}, config:{}, defaultScope:()=> 'local:test'})
+  const answerer = {judge:async()=>({correct:true,supported:true,citationSupported:true,unsupportedClaims:[],explanation:'supported',model:'mock-model'})}
+  const handler = createContextRpcHandler({service,credentials:{},config:{},distiller:{},sessions:undefined,answerer})
+  const result = await handler('answer/judge',{scopeId:'local:test',question:'When?',expectedAnswer:'October 19, 2022',answer:'19 October 2022',citations:[],evidence:[]},new AbortController().signal)
+  assert.equal(result.correct, true)
+  assert.equal(result.model, 'mock-model')
+  await service.close()
+})
+
 test('answer/evaluate RPC evaluates model citations against retrieved sources', async () => {
   const store = createContextStore({dbPath:':memory:'})
   const service = createContextService({store, legacy:{list:async()=>[],get:async()=>[],search:async()=>[],dispose:async()=>{}}, config:{}, defaultScope:()=> 'local:test'})

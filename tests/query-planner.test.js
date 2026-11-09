@@ -67,6 +67,13 @@ test('relative Chinese ranges and open-ended historical ranges are deterministic
  assert.deepEqual(extractTimeRange('between 2022 and 2023',NOW),{from:Date.UTC(2022,0,1),to:Date.UTC(2024,0,1),source:'between 2022 and 2023',precision:'year-range'});
 });
 
+test('relative weeks use the explicit historical month and date',()=>{
+ const before=planQuery('Where was Tim in the week before 16 November 2023?',{now:Date.UTC(2026,10,9)});
+ assert.deepEqual([before.timeRange.from,before.timeRange.to],[Date.UTC(2023,10,9),Date.UTC(2023,10,16)]);
+ const last=planQuery('Where was Calvin located in the last week of October 2023?',{now:Date.UTC(2026,10,9)});
+ assert.deepEqual([last.timeRange.from,last.timeRange.to],[Date.UTC(2023,9,25),Date.UTC(2023,10,1)]);
+});
+
 test('planner is pure, deterministic and does not mutate options',()=>{
  const options={now:NOW,includeDisputed:false};const snapshot=structuredClone(options);
  const first=planQuery('Show disputed claims about OpenAI before 2023',options),second=planQuery('Show disputed claims about OpenAI before 2023',options);

@@ -28,6 +28,9 @@ test('time ranges filter evidence by validity interval', async t => {
   const hits = await service.search({scopeId:'local:test', query:'2023 年采用了什么数据库？', limit:5})
   assert.equal(hits.some(row => row.id === old.id), true)
   assert.equal(hits.some(row => row.id === newer.id), false)
+  const imported = service.saveMemory({scopeId:'local:test', content:'Calvin was in Tokyo in October 2023', kind:'fact'})
+  const importedHits = await service.search({scopeId:'local:test', query:'Where was Calvin in October 2023?', limit:5})
+  assert.equal(importedHits.some(row => row.id === imported.id), true)
 })
 
 test('procedural and multi-hop queries carry evidence plan metadata', async t => {
