@@ -126,6 +126,12 @@ export interface Config {
   memoryLayeringEnabled: Volatile<boolean>
   /** Whether repeated evidence can reinforce and promote memory layers. */
   autoConsolidate: Volatile<boolean>
+  /** Whether background graph/observation consolidation is enabled. */
+  consolidationEnabled: Volatile<boolean>
+  /** Background consolidation interval in milliseconds. */
+  consolidationIntervalMs?: number
+  /** Maximum observations generated per scope per run. */
+  consolidationMaxObservations: Volatile<number>
   /** Working-memory retention in hours. */
   workingMemoryHours: Volatile<number>
   /** Episodic-memory retention in days. */

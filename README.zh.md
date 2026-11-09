@@ -8,6 +8,7 @@
 - **本地语义向量**：内置 Transformers.js，默认 multilingual-e5-small（384 维），中文和英文记忆可以互相召回。模型只在明确允许时下载，缓存可配置。
 - **标准模型端点（可选）**：也支持 OpenAI 兼容 /v1/embeddings；远程 HTTPS 与模型下载分别授权，拒绝非回环明文 HTTP。
 - **自动记忆**：本地确定性提取偏好、决定、约束、事实、计划与结果；闲聊、确认语和无结构任务提示默认不入库。支持中文和英文，配置宿主模型后可进一步提炼并保留证据、置信度和推断标记。
+- **自动巩固**：实体归并、重复偏好/失败观察和程序性经验候选，后台只生成候选，保留来源与审计信息。
 - **分层与分域**：working / episodic / semantic / procedural，run → agent → workspace → user → app → global；工作区短期记忆可跨会话恢复，run 仍严格隔离。
 - **时间有效性**：validFrom / validTo 与过期时间参与默认检索；失效只新增修订，不删除历史。
 - **知识库**：本地解析 TXT、DOCX、XLSX、PPTX、PDF、ODT、ODS、ODP、ODG、RTF、EPUB；不调用外部解析服务。

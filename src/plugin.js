@@ -38,6 +38,7 @@ import { CONTEXT_RPC_ENDPOINTS, createContextRpcRoute } from "./context/rpc-rout
 import { createDistiller } from "./gateway-distill.ts";
 import { createHostDistiller } from "./host-distill.ts";
 import { createObservability } from "./context/observability.js";
+import { createConsolidationWorker } from "./context/consolidation-worker.js";
 import { assertTrustedGatewayBase } from "./gateway-policy.js";
 import { createEmbeddingProvider } from "./embedding-providers.ts";
 import { loadPeer } from "./peers.js";
@@ -106,6 +107,7 @@ export async function apply(ctx, config) {
             // live edit is what the next operation actually uses (HOST-REVIEW M4).
             Object.assign(resolved, resolveConfig(config), restartOnly, { contextDbPath: openContextDb });
             scheduleBackfill();
+            if (consolidationWorker) { if (resolved.consolidationEnabled) consolidationWorker.start(); else void consolidationWorker.stop(); }
         }
         catch (error) {
             ctx.logger.warn?.("[agentOS context] volatile config update rejected; keeping the previous values (" + (error?.code ?? "INVALID_INPUT") + ")");
@@ -134,6 +136,7 @@ export async function apply(ctx, config) {
     let contextService;
     let backend;
     let usage;
+    let consolidationWorker;
     try {
         try {
             if (storeDegraded || !resolved.contextDbPath) throw Object.assign(new Error("sidecar unavailable"), { code: "STORE_UNAVAILABLE" });
@@ -176,7 +179,7 @@ export async function apply(ctx, config) {
         ? createDistiller(ctx, resolved)
         : createHostDistiller(ctx, resolved);
     // Authenticated Client Connection routes; no raw public webServer memory or credential endpoints.
-    const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions });
+    const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions, consolidationWorker });
     ctx.inject(["connection"], (inner) => {
         for (const endpoint of CONTEXT_RPC_ENDPOINTS) inner.connection.fetch.register(createContextRpcRoute(endpoint, async (method, payload, signal) => {
             try { return { ok: true, value: await rpcHandler(method, payload, signal) }; }
@@ -221,6 +224,9 @@ export async function apply(ctx, config) {
     // Skill and command
     disposers.push(registerSkill(ctx));
     disposers.push(registerCommand(ctx, backend, resolved, embeddingProvider));
+    consolidationWorker = createConsolidationWorker({ store: contextStore, service: contextService, config: resolved, logger: ctx.logger });
+    if (resolved.consolidationEnabled) consolidationWorker.start();
+    ctx.effect(() => consolidationWorker.stop());
     ctx.effect(() => {
         return async () => {
             for (const dispose of disposers) {

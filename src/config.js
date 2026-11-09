@@ -118,6 +118,9 @@ export const ConfigSchema = z.object({
     /** 3+1 memory hierarchy and deterministic retention/consolidation policy. */
     memoryLayeringEnabled: z.boolean().default(true).volatile(),
     autoConsolidate: z.boolean().default(true).volatile(),
+    consolidationEnabled: z.boolean().default(true).volatile(),
+    consolidationIntervalMs: z.number().default(300000),
+    consolidationMaxObservations: z.number().default(20).volatile(),
     workingMemoryHours: z.natural().default(24).volatile(),
     episodicMemoryDays: z.natural().default(90).volatile(),
     /** Optional trusted entity identities. Empty values do not create scopes. */
@@ -333,6 +336,9 @@ export function resolveConfig(patchConfig) {
         recallEnabled: patchConfig?.recallEnabled ?? envRecallEnabled ?? true,
         memoryLayeringEnabled: patchConfig?.memoryLayeringEnabled ?? envMemoryLayeringEnabled ?? true,
         autoConsolidate: patchConfig?.autoConsolidate ?? envAutoConsolidate ?? true,
+        consolidationEnabled: patchConfig?.consolidationEnabled ?? fromEnv.consolidationEnabled ?? true,
+        consolidationIntervalMs: patchConfig?.consolidationIntervalMs ?? fromEnv.consolidationIntervalMs ?? 300000,
+        consolidationMaxObservations: patchConfig?.consolidationMaxObservations ?? fromEnv.consolidationMaxObservations ?? 20,
         workingMemoryHours: patchConfig?.workingMemoryHours ?? envWorkingMemoryHours ?? 24,
         episodicMemoryDays: patchConfig?.episodicMemoryDays ?? envEpisodicMemoryDays ?? 90,
         scopeUserId: patchConfig?.scopeUserId ?? envScopeUserId ?? "",

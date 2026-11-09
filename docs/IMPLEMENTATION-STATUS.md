@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.13.0 (2026-11-09)
+- Adds alias-aware entity merging, bilingual Observations, background consolidation worker and consolidation/run RPC.
+
 ## 0.12.0 (2026-11-09)
 - Adds conflict lifecycle states, reviewed revisions, disputed/superseded retrieval filters, memory_review RPC/tools and bilingual workbench review UI.
 
