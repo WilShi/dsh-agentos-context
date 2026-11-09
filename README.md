@@ -9,6 +9,7 @@ Local-first long-term agent memory, hybrid retrieval and a source-backed knowled
 - **Standard endpoints (optional)**: OpenAI-compatible /v1/embeddings is supported. Remote HTTPS egress and model downloads are authorized independently; non-loopback plain HTTP is rejected.
 - **Automatic memory**: deterministic local extraction of preferences, decisions, constraints, facts, plans and outcomes in Chinese and English. Chatter and unstructured task prompts are skipped by default. Host-model distillation adds evidence, confidence and derived markers.
 - **Automatic consolidation**: alias-aware entity merging, repeated-preference/failure observations and procedural candidates with source-backed audit trails.
+- **Query planning and evidence quality**: bilingual temporal, disputed, procedural and multi-hop planning with answer/citation support metrics and same-budget evaluation.
 - **Layers and scopes**: working / episodic / semantic / procedural and run → agent → workspace → user → app → global. Workspace working memory resumes across sessions; run remains session-private.
 - **Temporal validity**: validFrom / validTo and expiry are applied during retrieval. Invalidation appends a revision instead of deleting history.
 - **Knowledge base**: local parsing for TXT, DOCX, XLSX, PPTX, PDF, ODT, ODS, ODP, ODG, RTF and EPUB, without external parsing services.

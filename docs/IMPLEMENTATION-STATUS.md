@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.14.0 (2026-11-09)
+- Adds bilingual query planning, temporal/disputed/procedural evidence merging, multi-hop metadata and extractive answer/citation evaluation.
+
 ## 0.13.0 (2026-11-09)
 - Adds alias-aware entity merging, bilingual Observations, background consolidation worker and consolidation/run RPC.
 

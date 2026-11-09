@@ -3,6 +3,8 @@ import {prepareKnowledgeDocument} from '../document-parser.js';
 import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
+import {planQuery} from './query-planner.js';
+import {mergeEvidence} from './evidence-merger.js';
 import {memoryState} from './lifecycle.js';
 import {exportMemoriesJsonl,parseMemoryImport,planImport} from './portability.js';
 import {isLowValueMemoryText} from '../fallback-extractor.js';
@@ -53,6 +55,7 @@ function legacyMemory(row){
 const temporal=x=>x?.knownAt!==undefined||x?.validAt!==undefined;
 const limitOf=x=>Number.isSafeInteger(x)&&x>0?Math.min(x,500):100;
 function active(row,at=Date.now(),includeDisputed=false,includeHistorical=false){return temporalActive(row,at,includeDisputed,includeHistorical);}
+function inQueryTime(row,range){if(!range)return true;const from=Number.isFinite(row.validFrom)?row.validFrom:row.recordedAt;const to=Number.isFinite(row.validTo)?row.validTo:Infinity;if(Number.isFinite(range.to)&&from>=range.to)return false;if(Number.isFinite(range.from)&&to<range.from)return false;return true;}
 function warnKnowledge(operation,error){
  const code=typeof error?.code==='string'?error.code:'UNKNOWN';
  const message=typeof error?.message==='string'?error.message:String(error);
@@ -319,6 +322,10 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  async function search(input,opts){
   const searchStartedAt=Date.now();
   const scopeId=scope(input),query=typeof input.query==='string'?input.query.trim():'';if(!query)return [];
+  const queryPlan=planQuery(query,{now:Date.now(),includeDisputed:input.includeDisputed,includeHistorical:input.includeHistorical});
+  const includeDisputed=queryPlan.includeDisputed===true;
+  const includeHistorical=queryPlan.includeHistorical===true;
+  const searchQuery=queryPlan.searchQuery??queryPlan.focusQuery??query;
   maintain(scopeId);
   const policy=input.sessionId?store.getUsagePolicy(input.sessionId):{paused:false,excludedIds:[],preferredIds:[]};
   const policyMatches=!policy.scopeId||policy.scopeId===scopeId;
@@ -327,11 +334,11 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   if(policy.paused||config.recallEnabled===false)return [];
   const threshold=typeof input.threshold==='number'&&Number.isFinite(input.threshold)?Math.max(0,Math.min(1,input.threshold)):0.3;
   const excluded=new Set(policyMatches?policy.excludedIds:[]),limit=Math.min(limitOf(input.limit),50),channels=[];
-  const usable=row=>active(row,Date.now(),input.includeDisputed===true,input.includeHistorical===true)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
-  const lexicalHits=retrievalFor(scopeId,{includeDisputed:input.includeDisputed===true,includeHistorical:input.includeHistorical===true}).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
+  const usable=row=>active(row,Date.now(),includeDisputed,includeHistorical)&&inQueryTime(row,queryPlan.timeRange)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
+  const lexicalHits=retrievalFor(scopeId,{includeDisputed,includeHistorical}).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
   if(lexicalHits.length)channels.push({mode:'bm25',weight:1.2,hits:lexicalHits});
   if(vectorIndex){
-   const semanticLimit=Math.max(100,limit*8),queries=semanticQueries(query);
+   const semanticLimit=Math.max(100,limit*8),queries=semanticQueries(searchQuery);
    const batches=await Promise.all(queries.map(value=>vectorIndex.search({scopeId,query:value,limit:semanticLimit,minScore:threshold},opts)));
    for(let queryIndex=0;queryIndex<batches.length;queryIndex++){
     const hits=[];
@@ -366,9 +373,9 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
     const graph=store.graph({scopeId,rootId:entity.id,depth:2,includePending:false,limit:80});
     for(const node of graph.nodes){if(node.type!=='memory'||excluded.has(node.id))continue;const row=store.getMemory(scopeId,node.id);if(usable(row))hits.push({...row,score:.45});}
    }
-   if(hits.length)channels.push({mode:'graph',weight:.55,hits});
+   if(hits.length)channels.push({mode:'graph',weight:queryPlan.multiHop===true?.75:.55,hits});
   }
-  const ranked=fuseRankings(channels,{query,limit:Math.max(50,limit),now:Date.now()});
+  const ranked=queryPlan.type==='current'&&!queryPlan.multiHop?fuseRankings(channels,{query,limit:Math.max(50,limit),now:Date.now()}):mergeEvidence(channels,{query,limit:Math.max(50,limit),now:Date.now(),plan:queryPlan});
   const preferred=[];
   for(const id of policyMatches?policy.preferredIds:[]){
    if(excluded.has(id))continue;const row=await getMemory({scopeId,id},opts);if(!usable(row))continue;
