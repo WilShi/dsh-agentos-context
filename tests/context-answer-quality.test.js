@@ -61,6 +61,9 @@ test('evidence packing enforces hard token budgets and preserves source prefixes
   const relevant = packEvidence([{ id: 'session', content: 'Session 1 (1 January 2023)\n[D1:1] unrelated text\n[D1:2] User prefers PostgreSQL for storage\n[D1:3] more unrelated text' }], { query: 'PostgreSQL storage', tokenBudget: 128 })
   assert.equal(relevant.items[0].content.includes('PostgreSQL'), true)
   assert.equal(relevant.items[0].content.includes('Session 1'), true)
+  const unbounded = packEvidence([{ id: 'long', content: 'x'.repeat(10000) }], { tokenBudget: 0 })
+  assert.equal(unbounded.truncated, false)
+  assert.equal(unbounded.items[0].content.length, 10000)
 })
 
 test('answer quality reports token budget violations', () => {

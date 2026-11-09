@@ -44,7 +44,7 @@ File connectors reject paths outside the configured root and cap reads at 1 MB b
 
 ## Real-model answer evaluation
 
-`answer/evaluate` retrieves evidence, packs it into `evidenceTokenBudget` (default 7000 tokens), calls the host streaming model and evaluates the returned JSON answer/citations against the actual packed sources. The answer-level `tokenBudget` is separate from the evidence budget. Responses include `evidenceTokens`, `evidenceTruncated` and the packed evidence. It is separate from deterministic extractive fixtures.
+`answer/evaluate` retrieves evidence, optionally packs it into `evidenceTokenBudget` (default 0, unbounded), calls the host streaming model and evaluates the returned JSON answer/citations against the actual packed sources. The answer-level `tokenBudget` is separate from the evidence budget. Responses include `evidenceTokens`, `evidenceTruncated` and the packed evidence. Set `evidenceTokenBudget: 7000` explicitly for budget-matched evaluations. It is separate from deterministic extractive fixtures.
 
 Run against an explicitly isolated host with a configured text model:
 

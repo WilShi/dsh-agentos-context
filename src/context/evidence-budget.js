@@ -46,6 +46,10 @@ function relevantExcerpt(content, query, budget) {
 
 /** Pack ranked evidence into a hard token budget using query-relevant turns. */
 export function packEvidence(hits, { tokenBudget = 7000, query = '' } = {}) {
+  if (tokenBudget <= 0) {
+    const items = hits ?? [];
+    return { items, tokens: items.reduce((sum, row) => sum + estimateTokens(row.content), 0), truncated: false };
+  }
   const items = [];
   const source = hits ?? [];
   const perHitBudget = Math.max(256, Math.floor(tokenBudget / Math.max(1, Math.min(4, source.length))));
