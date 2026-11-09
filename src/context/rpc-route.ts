@@ -57,6 +57,8 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'memory/retire',
   'memory/invalidate',
   'consolidation/run',
+  'answer/evaluate',
+  'memory/search',
   'memory/export',
   'memory/import',
   'metrics',

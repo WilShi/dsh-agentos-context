@@ -5,6 +5,10 @@ import {
 } from './plugin.js'
 import { ConfigSchema } from './config.js'
 
+export { createAgentOSMemoryClient } from './sdk.js'
+export { createFileConnector } from './connectors/file-connector.js'
+export { createHttpConnector } from './connectors/http-connector.js'
+
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /**

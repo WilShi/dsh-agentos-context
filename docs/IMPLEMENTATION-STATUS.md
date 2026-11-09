@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.15.0 (2026-11-09)
+- Adds authenticated SDK, file/HTTP connectors, procedural usage evaluation and host real-model answer evaluation entrypoint.
+
 ## 0.14.0 (2026-11-09)
 - Adds bilingual query planning, temporal/disputed/procedural evidence merging, multi-hop metadata and extractive answer/citation evaluation.
 

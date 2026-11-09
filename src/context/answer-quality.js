@@ -46,6 +46,21 @@ export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, e
   };
 }
 
+export function parseModelAnswer(output) {
+  const text = String(output ?? '').trim().replace(/^```(?:json)?\s*/iu, '').replace(/\s*```$/u, '');
+  const start = text.indexOf('{'), end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw Object.assign(new Error('Model answer is not JSON'), { code: 'ANSWER_FORMAT_INVALID' });
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  if (typeof parsed.answer !== 'string' || !Array.isArray(parsed.citations)) throw Object.assign(new Error('Model answer requires answer and citations'), { code: 'ANSWER_FORMAT_INVALID' });
+  const citations = parsed.citations.filter(row => row && typeof row.id === 'string' && typeof row.quote === 'string').map(row => ({ id: row.id, quote: row.quote, sourceId: row.sourceId }));
+  return { text: parsed.answer, citations };
+}
+
+export function evaluateModelAnswer({ output, sources = {}, expectedAnswer, tokenBudget = 1600 }) {
+  const parsed = parseModelAnswer(output);
+  return { ...parsed, evaluation: evaluateAnswerEvidence({ answer: parsed.text, citations: parsed.citations, sources, expectedAnswer, tokenBudget }) };
+}
+
 export function summarizeAnswerQuality(rows) {
   const count = rows.length || 1;
   return {
