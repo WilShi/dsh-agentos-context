@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeEvidence } from '../src/context/evidence-merger.js'
 import { composeEvidenceAnswer, evaluateAnswerEvidence, summarizeAnswerQuality } from '../src/context/answer-quality.js'
+import { packEvidence } from '../src/context/evidence-budget.js'
 
 test('evidence merge preserves channels and marks procedural/multi-hop plans', () => {
   const hits = [
@@ -50,6 +51,13 @@ test('extractive answers have exact citations and flag unsupported claims', () =
   const summary = summarizeAnswerQuality([supported, hallucinated])
   assert.equal(summary.citationSupportRate, 1)
   assert.equal(summary.unsupportedClaims, 1)
+})
+
+test('evidence packing enforces hard token budgets and preserves source prefixes', () => {
+  const packed = packEvidence([{ id: 'a', content: 'abcdef'.repeat(1000) }, { id: 'b', content: 'second evidence' }], { tokenBudget: 64 })
+  assert.equal(packed.tokens <= 64, true)
+  assert.equal(packed.truncated, true)
+  assert.equal(packed.items[0].content.startsWith('abcdef'), true)
 })
 
 test('answer quality reports token budget violations', () => {
