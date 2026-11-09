@@ -1,4 +1,5 @@
 import { estimateTokens } from './observability.js';
+import { tokenize } from './retrieval.js';
 
 function fitText(text, budget) {
   const value = String(text ?? '');
@@ -14,18 +15,52 @@ function fitText(text, budget) {
   return { text: value.slice(0, Math.max(0, end)), truncated: true };
 }
 
-/** Pack ranked evidence into a hard token budget without replacing it with another source. */
-export function packEvidence(hits, { tokenBudget = 7000 } = {}) {
+function relevantExcerpt(content, query, budget) {
+  const text = String(content ?? '');
+  if (estimateTokens(text) <= budget) return { text, truncated: false };
+  const terms = new Set(tokenize(query));
+  if (!terms.size || !text.includes('\n')) return fitText(text, budget);
+  const lines = text.split('\n');
+  const scored = lines.slice(1).map((line, index) => {
+    const tokens = new Set(tokenize(line));
+    let overlap = 0;
+    for (const term of terms) if (tokens.has(term)) overlap++;
+    return { line, index: index + 1, score: overlap };
+  }).filter(row => row.line.trim() && row.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  const selected = [];
+  let used = 0;
+  const add = (line, index) => {
+    const cost = estimateTokens(line) + 1;
+    if (used + cost > budget) return false;
+    selected.push({ line, index });
+    used += cost;
+    return true;
+  };
+  add(lines[0], 0);
+  for (const row of scored) add(row.line, row.index);
+  if (!selected.length) return fitText(text, budget);
+  selected.sort((a, b) => a.index - b.index);
+  return { text: selected.map(row => row.line).join('\n'), truncated: true };
+}
+
+/** Pack ranked evidence into a hard token budget using query-relevant turns. */
+export function packEvidence(hits, { tokenBudget = 7000, query = '' } = {}) {
   const items = [];
+  const source = hits ?? [];
+  const perHitBudget = Math.max(256, Math.floor(tokenBudget / Math.max(1, Math.min(4, source.length))));
   let tokens = 0, truncated = false;
-  for (const hit of hits ?? []) {
+  for (const hit of source) {
     if (tokens >= tokenBudget) { truncated = true; break; }
-    const fitted = fitText(hit.content, tokenBudget - tokens);
+    const budget = Math.min(perHitBudget, tokenBudget - tokens);
+    if (budget < 32) { truncated = true; continue; }
+    const excerpt = relevantExcerpt(hit.content, query, budget);
+    const fitted = fitText(excerpt.text, budget);
     if (!fitted.text) { truncated = true; continue; }
-    const row = { ...hit, content: fitted.text, metadata: { ...hit.metadata, evidenceTruncated: fitted.truncated || hit.metadata?.evidenceTruncated === true } };
+    const row = { ...hit, content: fitted.text, metadata: { ...hit.metadata, evidenceTruncated: excerpt.truncated || fitted.truncated || hit.metadata?.evidenceTruncated === true } };
     items.push(row);
     tokens += estimateTokens(fitted.text);
-    truncated ||= fitted.truncated;
+    truncated ||= excerpt.truncated || fitted.truncated;
   }
   return { items, tokens, truncated };
 }
