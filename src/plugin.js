@@ -20,6 +20,7 @@
  *   13. Register `/memory` and its compatible `/oc` alias.
  *   14. Own bridge resources before child RPC/listener registrations for reverse-order cleanup.
  */
+import path from "node:path";
 import { createBackend } from "./backend.js";
 import { registerCapture } from "./capture.js";
 import { registerCommand } from "./commands.js";
@@ -40,6 +41,7 @@ import { createHostDistiller } from "./host-distill.ts";
 import { createObservability } from "./context/observability.js";
 import { createConsolidationWorker } from "./context/consolidation-worker.js";
 import { createHostAnswerer } from "./host-answer.ts";
+import { createOperationsController } from "./context/operations.js";
 import { assertTrustedGatewayBase } from "./gateway-policy.js";
 import { createEmbeddingProvider } from "./embedding-providers.ts";
 import { loadPeer } from "./peers.js";
@@ -180,9 +182,10 @@ export async function apply(ctx, config) {
         ? createDistiller(ctx, resolved)
         : createHostDistiller(ctx, resolved);
     const answerer = createHostAnswerer(ctx, resolved);
+    const operations = createOperationsController({ dbPath: resolved.contextDbPath, service: contextService, vectorIndex, backupDir: path.join(path.dirname(resolved.contextDbPath), 'backups') });
     consolidationWorker = createConsolidationWorker({ store: contextStore, service: contextService, config: resolved, logger: ctx.logger });
     // Authenticated Client Connection routes; no raw public webServer memory or credential endpoints.
-    const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions, consolidationWorker, answerer });
+    const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions, consolidationWorker, answerer, operations });
     ctx.inject(["connection"], (inner) => {
         for (const endpoint of CONTEXT_RPC_ENDPOINTS) inner.connection.fetch.register(createContextRpcRoute(endpoint, async (method, payload, signal) => {
             try { return { ok: true, value: await rpcHandler(method, payload, signal) }; }

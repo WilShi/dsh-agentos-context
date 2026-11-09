@@ -42,5 +42,8 @@ test('answer/evaluate RPC evaluates model citations against retrieved sources', 
   assert.equal(result.evaluation.answerAccuracy, 1)
   assert.equal(result.evaluation.citationSupportRate, 1)
   assert.equal(result.evidenceCount, 1)
+  assert.equal(result.baseline.evaluation.answerAccuracy, 1)
+  assert.equal(result.baseline.evaluation.citationSupportRate, 1)
+  assert.equal(result.sameEvidence, true)
   await service.close()
 })

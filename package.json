@@ -1,6 +1,6 @@
 {
   "name": "@wilshi/dsh-agentos-context",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "agentOS context — local-first agent memory, hybrid retrieval and source-backed knowledge workbench",
   "type": "module",
   "license": "MIT",
@@ -31,6 +31,7 @@
     "prototype/PROTOTYPE.md",
     "docs/CONTRACT.md",
     "docs/SDK.md",
+    "docs/OPERATIONS.md",
     "docs/IMPLEMENTATION-STATUS.md",
     "docs/RELEASE-0.10.0.md",
     "docs/RELEASE-0.10.1.md",
@@ -53,7 +54,8 @@
     "docs/RELEASE-0.13.1.md",
     "docs/RELEASE-0.14.0.md",
     "docs/RELEASE-0.15.0.md",
-    "docs/RELEASE-0.15.1.md"
+    "docs/RELEASE-0.15.1.md",
+    "docs/RELEASE-0.16.0.md"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -82,13 +84,14 @@
     "build": "tsdown --config tsdown.config.ts",
     "verify:answer-quality": "node scripts/verify-answer-quality.mjs",
     "verify:procedural-use": "node scripts/verify-procedural-use.mjs",
+    "verify:connectors": "node scripts/verify-connectors.mjs",
     "verify:real-answer-quality": "node scripts/verify-real-answer-quality.mjs",
     "verify:host": "node scripts/verify-built-host.mjs",
     "verify:client": "node scripts/verify-built-client.mjs",
     "verify:package": "node scripts/verify-package.mjs",
     "pack:release": "node -e \"require('node:fs').mkdirSync('artifacts',{recursive:true})\" && npm pack --pack-destination artifacts",
     "verify:archive": "node scripts/verify-archive.mjs",
-    "verify:release": "npm run test && npm run typecheck && npm run build && npm run verify:answer-quality && npm run verify:procedural-use && npm run verify:host && npm run verify:client && npm run verify:package && npm run pack:release && npm run verify:archive",
+    "verify:release": "npm run test && npm run typecheck && npm run build && npm run verify:answer-quality && npm run verify:procedural-use && npm run verify:connectors && npm run verify:host && npm run verify:client && npm run verify:package && npm run pack:release && npm run verify:archive",
     "verify:public-benchmarks": "node --experimental-strip-types scripts/verify-public-benchmarks.mjs",
     "verify:memory-scale": "node scripts/verify-memory-scale.mjs 10000"
   },

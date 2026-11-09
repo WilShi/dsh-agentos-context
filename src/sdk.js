@@ -50,6 +50,8 @@ export function createAgentOSMemoryClient(options = {}) {
     importMemories: (input, signal) => call('memory/import', input, signal),
     metrics: (signal) => call('metrics', {}, signal),
     evaluateAnswer: (input, signal) => call('answer/evaluate', input, signal),
+    health: (signal) => call('ops/health', {}, signal),
+    backup: (input = {}, signal) => call('ops/backup', input, signal),
     async close() {
       closed = true;
       for (const controller of controllers) controller.abort(new Error('SDK client closed'));

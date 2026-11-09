@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.16.0 (2026-11-09)
+- Adds SQLite integrity-checked backups, health RPC/SDK, real connector acceptance and same-evidence answer comparison.
+
 ## 0.15.0 (2026-11-09)
 - Adds authenticated SDK, file/HTTP connectors, procedural usage evaluation and host real-model answer evaluation entrypoint.
 
