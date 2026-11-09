@@ -1,6 +1,7 @@
 import { BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { DistillError } from './gateway-distill.ts'
 import { parseModelAnswer } from './context/answer-quality.js'
+import { planQuery } from './context/query-planner.js'
 
 interface HostLlm {
   listProviders(): { id: string; name: string }[]
@@ -17,6 +18,8 @@ export interface HostAnswerConfig {
 }
 
 const SYSTEM_PROMPT = 'Answer only from the supplied evidence. Output JSON only: {"answer":"...","citations":[{"id":"memory id","quote":"exact source excerpt"}]}. Never invent facts or citations. Preserve the source language. If evidence is insufficient, say so and use an empty citations array.'
+const INFERENTIAL_SYSTEM_PROMPT = 'Answer using the supplied evidence. For open-inferential questions, make a bounded reasonable inference instead of refusing merely because the answer is not stated verbatim. Use cautious wording such as likely, possibly or a reasonable option, and cite the supporting evidence. Do not invent specific facts or overstate certainty. Output JSON only: {"answer":"...","citations":[{"id":"memory id","quote":"exact source excerpt"}]}. If there is no relevant evidence, say so and use an empty citations array.'
+const MULTI_HOP_SYSTEM_PROMPT = 'Answer only from the supplied evidence. Cover every requested part, combine only stated facts, and do not add unrequested offerings or extra claims. Output JSON only: {"answer":"...","citations":[{"id":"memory id","quote":"exact source excerpt"}]}. If evidence is insufficient, say so and use an empty citations array.'
 const JUDGE_SYSTEM_PROMPT = 'You are an independent evidence judge. Output JSON only: {"correct":boolean,"supported":boolean,"citationSupported":boolean,"unsupportedClaims":["..."],"explanation":"short reason"}. correct means the answer satisfies expectedAnswer semantically, not necessarily verbatim; dates may be calculated. supported means every factual claim is supported by the supplied evidence, including abstentions when evidence is insufficient. citationSupported means the citations support the answer. Do not reward fluent but unsupported additions.'
 
 export function createHostAnswerer(ctx: HostAnswerContext, config: HostAnswerConfig = {}) {
@@ -40,7 +43,7 @@ export function createHostAnswerer(ctx: HostAnswerContext, config: HostAnswerCon
     const llm = requireLlm()
     const assembler = new BlockAssembler()
     const options = {
-      provider: provider(), model, system: SYSTEM_PROMPT,
+      provider: provider(), model, system: planQuery(query, { now: Date.now() }).labels.includes('open-inferential') ? INFERENTIAL_SYSTEM_PROMPT : planQuery(query, { now: Date.now() }).multiHop ? MULTI_HOP_SYSTEM_PROMPT : SYSTEM_PROMPT,
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ query, evidence }) }] }],
       maxTokens: config.answerMaxTokens ?? 800,
       signal: AbortSignal.timeout(config.answerTimeoutMs ?? 30000),

@@ -32,6 +32,17 @@ test('host answerer rejects malformed output and truncation', async () => {
   await assert.rejects(truncated.answer({query:'test',evidence:[]}), {code:'DISTILL_MAX_TOKENS'})
 })
 
+test('answer prompts allow bounded inference only for open-inferential queries', async () => {
+  const payload = JSON.stringify({answer:'unknown',citations:[]})
+  const seen = []
+  const llm = { listProviders: () => [{id:'host',name:'Host'}], listModels: async () => [{id:'chat-model'}], async *stream(options) { seen.push(options); yield {type:'text-delta',index:0,text:payload}; yield {type:'finish',reason:{kind:'stop'}} } }
+  const answerer = createHostAnswerer({llm}, base)
+  await answerer.answer({query:'Would Caroline be considered religious?',evidence:[]})
+  await answerer.answer({query:'agentOS context 与 PostgreSQL 有什么关系？',evidence:[]})
+  assert.match(seen[0].system, /bounded reasonable inference/)
+  assert.match(seen[1].system, /Cover every requested part/)
+})
+
 test('host judge returns semantic correctness and unsupported additions', async () => {
   const payload = JSON.stringify({correct:true,supported:false,citationSupported:false,unsupportedClaims:['extra claim'],explanation:'one addition lacks evidence'})
   const answerer = createHostAnswerer({llm:hostWithText(payload)}, base)
