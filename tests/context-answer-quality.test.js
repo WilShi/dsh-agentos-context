@@ -40,6 +40,13 @@ test('extractive answers have exact citations and flag unsupported claims', () =
     expectedAnswer: '简洁回答',
   })
   assert.equal(hallucinated.unsupportedClaims, 1)
+  const englishSource = { id: 'memory:2', content: 'User prefers concise answers', sourceId: 'source:2' }
+  const composite = evaluateAnswerEvidence({
+    answer: '用户偏好简洁回答（User prefers concise answers）',
+    citations: [{ id: 'memory:1', quote: '用户偏好简洁回答' }, { id: 'memory:2', quote: 'User prefers concise answers' }],
+    sources: { 'memory:1': source, 'memory:2': englishSource },
+  })
+  assert.equal(composite.unsupportedClaims, 0)
   const summary = summarizeAnswerQuality([supported, hallucinated])
   assert.equal(summary.citationSupportRate, 1)
   assert.equal(summary.unsupportedClaims, 1)

@@ -29,17 +29,33 @@ export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, e
     const sourceText = typeof source === 'string' ? source : source?.content ?? source?.quote;
     if (sourceText && normalized(sourceText).includes(normalized(citation.quote))) supportedCitations++;
   }
-  const supportedSentences = sentences.filter(sentence => citations.some(citation => {
+  const supports = sentence => citations.some(citation => {
     const source = sourceById.get(citation.id) ?? sourceById.get(citation.sourceId);
     const sourceText = typeof source === 'string' ? source : source?.content ?? source?.quote;
     return sourceText && normalized(sourceText).includes(normalized(sentence));
-  }));
+  });
+  const claims = sentences.flatMap(sentence => {
+    if (supports(sentence)) return [sentence];
+    const parts = [];
+    let remainder = sentence;
+    for (const match of sentence.matchAll(/（([^（）]+)）|\(([^()]+)\)/gu)) {
+      const inner = (match[1] ?? match[2] ?? '').trim();
+      if (inner) parts.push(inner);
+      remainder = remainder.replace(match[0], ' ');
+    }
+    for (const part of remainder.split(/\s+\/\s+/u)) {
+      const value = part.trim();
+      if (value) parts.push(value);
+    }
+    return parts.length > 1 ? parts : [sentence];
+  });
+  const supportedSentences = claims.filter(supports);
   const expected = Array.isArray(expectedAnswer) ? expectedAnswer : expectedAnswer ? [expectedAnswer] : [];
   const answerAccuracy = expected.length ? (expected.some(value => normalized(answerText).includes(normalized(value))) ? 1 : 0) : null;
   return {
     answerAccuracy,
     citationSupportRate: citations.length ? supportedCitations / citations.length : 0,
-    unsupportedClaims: Math.max(0, sentences.length - supportedSentences.length),
+    unsupportedClaims: Math.max(0, claims.length - supportedSentences.length),
     answerTokens: estimateTokens(answerText),
     budgetExceeded: estimateTokens(answerText) > tokenBudget,
     citations: citations.length,

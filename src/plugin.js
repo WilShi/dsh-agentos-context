@@ -189,7 +189,7 @@ export async function apply(ctx, config) {
     ctx.inject(["connection"], (inner) => {
         for (const endpoint of CONTEXT_RPC_ENDPOINTS) inner.connection.fetch.register(createContextRpcRoute(endpoint, async (method, payload, signal) => {
             try { return { ok: true, value: await rpcHandler(method, payload, signal) }; }
-            catch (error) { return { ok: false, error: safeContextError(error) }; }
+            catch (error) { if (endpoint === 'answer/evaluate') ctx.logger.warn?.('[agentOS context] answer evaluation failed (' + (error?.code ?? 'UNKNOWN') + ')'); return { ok: false, error: safeContextError(error) }; }
         }));
     });
     // Log enabled features
