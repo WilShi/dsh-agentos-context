@@ -109,6 +109,7 @@ function MemoryManager({
       | 'revise'
       | 'transition'
       | 'retire'
+      | 'review'
       | 'entity'
       | 'relation'
       | 'merge'
@@ -130,7 +131,9 @@ function MemoryManager({
     [predicate, setPredicate] = useState(''),
     [quote, setQuote] = useState(''),
     [sourceMemoryId, setSourceMemoryId] = useState(''),
-    [mergeId, setMergeId] = useState('')
+    [mergeId, setMergeId] = useState(''),
+    [reviewAction, setReviewAction] = useState<'confirm' | 'dispute' | 'supersede' | 'reject' | 'restore'>('confirm'),
+    [supersededBy, setSupersededBy] = useState('')
   const memories = useLoad(
     api,
     'mem:' + scopeId + ':' + query + ':' + lifecycle + ':' + layerFilter,
@@ -194,9 +197,12 @@ function MemoryManager({
     setQuote('')
     setSourceMemoryId('')
     setMergeId('')
+    setReviewAction('confirm')
+    setSupersededBy('')
   }
-  const open = (type: typeof editor) => {
+  const open = (type: typeof editor, action: typeof reviewAction = 'confirm') => {
     resetForm()
+    setReviewAction(action)
     if ((type === 'revise' || type === 'transition') && selected) {
       setContent(selected.content)
       setKind(selected.kind)
@@ -251,6 +257,18 @@ function MemoryManager({
               expectedRevision: selected.revision,
               ...placement,
               reason: reason.trim(),
+            },
+            signal,
+          )
+        if (editor === 'review' && selected)
+          await api.reviewMemory(
+            {
+              scopeId: selected.scopeId,
+              id: selected.id,
+              expectedRevision: selected.revision,
+              action: reviewAction,
+              reason: reason.trim(),
+              ...(reviewAction === 'supersede' ? { supersededBy: supersededBy.trim() } : {}),
             },
             signal,
           )
@@ -357,6 +375,7 @@ function MemoryManager({
     revise: t('workbench.change.revise'),
     transition: t('workbench.editor.transition'),
     retire: t('workbench.change.retire'),
+    review: t('workbench.action.review'),
     entity: t('workbench.editor.entity'),
     relation: t('workbench.editor.relation'),
     merge: t('workbench.editor.merge'),
@@ -369,7 +388,9 @@ function MemoryManager({
     importanceValue <= 1 &&
     (!expiresAt || Number.isFinite(Date.parse(expiresAt)))
   const canSubmit =
-    editor === 'retire'
+    editor === 'review'
+      ? !!reason.trim() && (reviewAction !== 'supersede' || !!supersededBy.trim())
+      : editor === 'retire'
       ? !!reason.trim()
       : editor === 'revise'
         ? !!reason.trim() && !!content.trim() && placementValid
@@ -563,6 +584,18 @@ function MemoryManager({
                       {t('workbench.action.copyToGlobal')}
                     </Button>
                   )}
+                  <Button size="sm" variant="outline" onClick={() => open('review', 'confirm')}>
+                    {t('workbench.action.confirm')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => open('review', 'dispute')}>
+                    {t('workbench.action.dispute')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => open('review', 'supersede')}>
+                    {t('workbench.action.supersede')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => open('review', 'restore')}>
+                    {t('workbench.action.restore')}
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -753,6 +786,26 @@ function MemoryManager({
               </div>
             </>
           )}
+          {editor === 'review' && (
+            <>
+              <div className={styles.field}>
+                <label htmlFor="context-memory-review-action">{t('workbench.action.review')}</label>
+                <select id="context-memory-review-action" value={reviewAction} onChange={event => setReviewAction(event.currentTarget.value as typeof reviewAction)}>
+                  <option value="confirm">{t('workbench.action.confirm')}</option>
+                  <option value="dispute">{t('workbench.action.dispute')}</option>
+                  <option value="supersede">{t('workbench.action.supersede')}</option>
+                  <option value="reject">{t('workbench.action.reject')}</option>
+                  <option value="restore">{t('workbench.action.restore')}</option>
+                </select>
+              </div>
+              {reviewAction === 'supersede' && (
+                <div className={styles.field}>
+                  <label htmlFor="context-memory-superseded-by">{t('workbench.field.supersededBy')}</label>
+                  <input id="context-memory-superseded-by" value={supersededBy} onChange={event => setSupersededBy(event.currentTarget.value)} />
+                </div>
+              )}
+            </>
+          )}
           {editor === 'entity' && (
             <>
               <div className={styles.field}>
@@ -883,7 +936,7 @@ function MemoryManager({
               </div>
             </>
           )}
-          {['revise', 'transition', 'retire', 'merge'].includes(
+          {['revise', 'transition', 'retire', 'merge', 'review'].includes(
             editor ?? '',
           ) && (
             <div className={styles.field}>

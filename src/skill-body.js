@@ -19,6 +19,8 @@ responses. Only descriptive public tools are registered by default.
 - \`memory_revise { id, content, reason?, scope? }\` — replace a memory entry;
   the original is soft-deprecated, the new content is stored.
 - \`memory_retire { id, reason?, scope? }\` — soft-deprecate a memory entry.
+- \`memory_review { id, action, reason, expectedRevision?, supersededBy?, scope? }\` — confirm, dispute, supersede, reject or restore a memory with an auditable revision.
+- \`memory_search { query, includeDisputed?, includeHistorical? }\` — include disputed or historical facts only when explicitly requested.
 - \`context_prepare { query, maxBytes?, scope? }\` — manually build a bounded
   context block (automatic recall already runs every step).
 - \`memory_capture_source { content, sourceType?, metadata?, scope? }\` — capture a

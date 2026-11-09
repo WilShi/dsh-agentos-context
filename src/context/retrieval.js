@@ -37,13 +37,8 @@ export function similarity(a,b){
  let shared=0;for(const term of left)if(right.has(term))shared++;
  return shared/(left.size+right.size-shared);
 }
-export function temporalActive(row,at=Date.now()){
- if(!row||(row.lifecycle??'active')!=='active'||['contested','refuted'].includes(row.epistemic))return false;
- if(row.expiresAt!==undefined&&row.expiresAt!==null&&row.expiresAt<=at)return false;
- if(Number.isFinite(row.validFrom)&&row.validFrom>at)return false;
- if(Number.isFinite(row.validTo)&&row.validTo<=at)return false;
- return true;
-}
+import {temporalActive} from './lifecycle.js';
+export {temporalActive} from './lifecycle.js';
 function scopeKey(memory){return String(memory?.scopeId??'')+'\0'+memory?.id;}
 function canonical(value){
  if(Array.isArray(value))return value.map(canonical);
@@ -166,7 +161,7 @@ function augment(hit,query,now){
 }
 function rankWithIndex(index,query,options={}){
  const limit=Math.max(1,Math.min(100,options.limit??10)),now=options.now??Date.now();
- const hits=index.search(query,Math.max(limit*8,50),memory=>temporalActive(memory,now));
+ const hits=index.search(query,Math.max(limit*8,50),memory=>temporalActive(memory,now,options.includeDisputed===true,options.includeHistorical===true));
  const ranked=hits.map(hit=>augment(hit,query,now)).sort((a,b)=>(b.metadata.rankScore??0)-(a.metadata.rankScore??0)||String(a.id).localeCompare(String(b.id)));
  return diversify(rescueTail(ranked,query,options.legacyTailWeight??DEFAULT_LEGACY_TAIL_WEIGHT,options.legacyTailQueryPattern??DEFAULT_LEGACY_TAIL_QUERY_PATTERN),limit,options.diversity??.82);
 }

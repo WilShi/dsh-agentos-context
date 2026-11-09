@@ -11,7 +11,7 @@ Local-first long-term agent memory, hybrid retrieval and a source-backed knowled
 - **Layers and scopes**: working / episodic / semantic / procedural and run → agent → workspace → user → app → global. Workspace working memory resumes across sessions; run remains session-private.
 - **Temporal validity**: validFrom / validTo and expiry are applied during retrieval. Invalidation appends a revision instead of deleting history.
 - **Knowledge base**: local parsing for TXT, DOCX, XLSX, PPTX, PDF, ODT, ODS, ODP, ODG, RTF and EPUB, without external parsing services.
-- **Evidence and review**: immutable revisions, source lineage, exact relationship quotes and pending → confirmed/rejected human review.
+- **Evidence and review**: immutable revisions, source lineage, exact relationship quotes and pending → confirmed/rejected human review, including disputed/superseded lifecycle states, historical retrieval and rollback.
 - **Portability and metrics**: JSONL / JSON / Markdown import/export, dry-run conflict previews, retrieval latency, zero-hit rate, channels and injected-token metrics.
 
 ## Install

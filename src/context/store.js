@@ -385,6 +385,34 @@ export function createContextStore(options) {
       audit(scopeId, 'memory.reinforce', id, m.revision, reason, at);
       return m;
     },
+    reviewMemory(input) {
+      const data = v.objectInput(input, ['scopeId', 'id', 'expectedRevision', 'action', 'reason', 'supersededBy']);
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      const id = v.identifier(data.id);
+      const expected = v.integer(data.expectedRevision, 'expectedRevision', 1);
+      const action = v.enumeration(data.action, ['confirm', 'dispute', 'supersede', 'reject', 'restore'], 'action');
+      const reason = v.text(data.reason, 'reason', 4000);
+      const previous = required(revisionAt(db, 'memory', scopeId, id));
+      changed(expected, previous.revision);
+      if (previous.lifecycle === 'retired' && action !== 'restore') fail('INVALID_TRANSITION');
+      if (action === 'supersede' && data.supersededBy === undefined) fail('INVALID_INPUT', 'supersededBy');
+      if (action === 'supersede' && data.supersededBy === id) fail('INVALID_INPUT', 'supersededBy');
+      const supersededBy = data.supersededBy === undefined ? undefined : v.identifier(data.supersededBy, 'supersededBy');
+      const states = {
+        confirm: { lifecycle: 'active', epistemic: 'supported' },
+        dispute: { lifecycle: 'active', epistemic: 'contested' },
+        supersede: { lifecycle: 'retired', epistemic: previous.epistemic },
+        reject: { lifecycle: 'retired', epistemic: 'refuted' },
+        restore: { lifecycle: 'candidate', epistemic: 'unverified' },
+      };
+      const next = states[action];
+      const at = stamp();
+      const metadata = supersededBy === undefined ? previous.metadata : { ...previous.metadata, supersededBy };
+      const m = { ...previous, ...next, metadata, recordedAt: at, revision: previous.revision + 1 };
+      insertMemory(m, mentions(previous));
+      audit(scopeId, 'memory.review.' + action, id, m.revision, reason, at);
+      return m;
+    },
     expireMemories(input) {
       const data = v.objectInput(input, ['scopeId', 'at', 'limit']);
       const scopeId = v.identifier(data.scopeId, 'scopeId');

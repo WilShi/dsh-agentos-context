@@ -3,6 +3,7 @@ import {prepareKnowledgeDocument} from '../document-parser.js';
 import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
+import {memoryState} from './lifecycle.js';
 import {exportMemoriesJsonl,parseMemoryImport,planImport} from './portability.js';
 import {isLowValueMemoryText} from '../fallback-extractor.js';
 import {GLOBAL_SCOPE_ID,createEntityScope,resolveContextIdentity,resolveContextScope,scopeKind} from './scope.js';
@@ -51,7 +52,7 @@ function legacyMemory(row){
 }
 const temporal=x=>x?.knownAt!==undefined||x?.validAt!==undefined;
 const limitOf=x=>Number.isSafeInteger(x)&&x>0?Math.min(x,500):100;
-function active(row,at=Date.now()){return temporalActive(row,at);}
+function active(row,at=Date.now(),includeDisputed=false,includeHistorical=false){return temporalActive(row,at,includeDisputed,includeHistorical);}
 function warnKnowledge(operation,error){
  const code=typeof error?.code==='string'?error.code:'UNKNOWN';
  const message=typeof error?.message==='string'?error.message:String(error);
@@ -163,12 +164,12 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  const invalidateRetrieval=scopeId=>{retrievalCache.delete(scopeId);};
  const updateRetrieval=(scopeId,row)=>{if(row?.lifecycle!=='active'){removeRetrieval(scopeId,row.id,row.revision);return;}const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.upsert!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.upsert(row);if(version!==undefined)cached.scopeVersion=version;};
  const removeRetrieval=(scopeId,id,revision)=>{const cached=retrievalCache.get(scopeId);if(!cached||typeof cached.remove!=='function')return;const version=store.getScopeVersion?.(scopeId);if(version!==undefined&&cached.scopeVersion!==undefined&&version>cached.scopeVersion+1){retrievalCache.delete(scopeId);return;}cached.remove(id,{scopeId,revision});if(version!==undefined)cached.scopeVersion=version;};
- function retrievalDocuments(scopeId){
+ function retrievalDocuments(scopeId,includeHistorical=false){
   if(typeof store.listMemoriesForExport==='function'){
    const rows=[];let afterRecordedAt,afterId;
    for(;;){
     const page=store.listMemoriesForExport({scopeId,limit:500,...(afterRecordedAt!==undefined?{afterRecordedAt,afterId}:{})});
-    for(const row of page)if(row.lifecycle==='active')rows.push(row);
+    for(const row of page)if(row.lifecycle==='active'||(includeHistorical&&row.lifecycle==='retired'))rows.push(row);
     if(page.length<500)break;
     const last=page[page.length-1];
     if(last.recordedAt===afterRecordedAt&&last.id===afterId)throw fail('STORE_FAILURE','retrieval pagination did not advance');
@@ -181,13 +182,14 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
    ?store.listRetrievalMemories({scopeId,limit:20000})
    :store.listMemories({scopeId,lifecycle:'active',limit:500});
  }
- function retrievalFor(scopeId){
-  const version=store.getScopeVersion?.(scopeId),cached=retrievalCache.get(scopeId);
+ function retrievalFor(scopeId,options={}){
+  const cacheKey=scopeId+(options.includeHistorical===true?'|history':'')+(options.includeDisputed===true?'|disputed':'');
+  const version=store.getScopeVersion?.(scopeId),cached=retrievalCache.get(cacheKey);
   if(cached&&(version===undefined||cached.scopeVersion===version))return cached;
-  const documents=retrievalDocuments(scopeId);
-  const retriever=createRetriever(documents);
+  const documents=retrievalDocuments(scopeId,options.includeHistorical===true);
+  const retriever=createRetriever(documents,{includeDisputed:options.includeDisputed===true,includeHistorical:options.includeHistorical===true});
   if(version!==undefined)retriever.scopeVersion=version;
-  retrievalCache.set(scopeId,retriever);
+  retrievalCache.set(cacheKey,retriever);
   if(retrievalCache.size>32)retrievalCache.delete(retrievalCache.keys().next().value);
   return retriever;
  }
@@ -228,7 +230,7 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  async function getMemory(input,opts){
   const scopeId=scope(input);if(typeof input.id!=='string'||!input.id)return undefined;
   const current=store.getMemory(scopeId,input.id);
-  if(current)return temporal(input)?store.getMemory(scopeId,input.id,{knownAt:input.knownAt,validAt:input.validAt}):current;
+  if(current)return temporal(input)?{...current,state:memoryState(current)}:{...current,state:memoryState(current)};
   if(temporal(input))return undefined;
   return legacyGet(scopeId,input.id,opts);
  }
@@ -266,8 +268,8 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
     if(input.epistemic&&row.epistemic!==input.epistemic)continue;out.set(row.id,row);
    }
   }
-  if(lifecycle==='active'&&!temporal(input))for(const [id,row]of out)if(!active(row))out.delete(id);
-  return [...out.values()].sort((a,b)=>(b.recordedAt??0)-(a.recordedAt??0)).slice(0,limit);
+  if(lifecycle==='active'&&!temporal(input))for(const [id,row]of out)if(!temporalActive(row,Date.now(),true,false))out.delete(id);
+  return [...out.values()].map(row=>({...row,state:memoryState(row)})).sort((a,b)=>(b.recordedAt??0)-(a.recordedAt??0)).slice(0,limit);
  }
  function getIdempotent(input){
   if(!input?.idempotencyKey||typeof store.getIdempotent!=='function')return undefined;
@@ -301,6 +303,12 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);return result;
  }
  async function transitionMemory(input,opts){const previous=await ensureMutable(input,opts);throwIfAborted(opts);const result=store.transitionMemory({...placementDefaults(withoutTransportFields(input),previous),scopeId:scope(input)});vectorIndex?.enqueue?.(result);updateRetrieval(scope(input),result);return result;}
+ async function reviewMemory(input,opts){
+  const scopeId=scope(input);await ensureMutable(input,opts);throwIfAborted(opts);
+  const result=store.reviewMemory({...withoutTransportFields(input),scopeId});
+  if(result.lifecycle==='retired'){vectorIndex?.remove?.(scopeId,result.id);removeRetrieval(scopeId,result.id,result.revision);}else{vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);}
+  return {...result,state:memoryState(result)};
+ }
  async function reinforceMemory(input,origin={},opts){
   if(typeof origin.sourceContent==='string'&&containsSecret(origin.sourceContent))throw fail('SECRET_REJECTED','source.content');
   await ensureMutable(input,opts);throwIfAborted(opts);const scopeId=scope(input),previous=store.getMemory(scopeId,input.id);
@@ -319,8 +327,8 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   if(policy.paused||config.recallEnabled===false)return [];
   const threshold=typeof input.threshold==='number'&&Number.isFinite(input.threshold)?Math.max(0,Math.min(1,input.threshold)):0.3;
   const excluded=new Set(policyMatches?policy.excludedIds:[]),limit=Math.min(limitOf(input.limit),50),channels=[];
-  const usable=row=>active(row)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
-  const lexicalHits=retrievalFor(scopeId).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
+  const usable=row=>active(row,Date.now(),input.includeDisputed===true,input.includeHistorical===true)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
+  const lexicalHits=retrievalFor(scopeId,{includeDisputed:input.includeDisputed===true,includeHistorical:input.includeHistorical===true}).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
   if(lexicalHits.length)channels.push({mode:'bm25',weight:1.2,hits:lexicalHits});
   if(vectorIndex){
    const semanticLimit=Math.max(100,limit*8),queries=semanticQueries(query);
@@ -367,8 +375,9 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
    preferred.push({...row,score:1,metadata:{...row.metadata,searchMode:'preferred',searchModes:['preferred'],retrievalScore:1,rankScore:1.3}});
   }
   const merged=[...preferred,...ranked.filter(row=>!preferred.some(item=>item.id===row.id))],results=diversifyMemoryResults(merged,limit,query);
-  observability?.recordSearch?.({latencyMs:Date.now()-searchStartedAt,hitCount:results.length,channels:[...new Set(results.flatMap(row=>row.metadata?.searchModes??[]))]});
-  return results;
+  const withStates=results.map(row=>({...row,state:memoryState(row)}));
+  observability?.recordSearch?.({latencyMs:Date.now()-searchStartedAt,hitCount:withStates.length,channels:[...new Set(withStates.flatMap(row=>row.metadata?.searchModes??[]))]});
+  return withStates;
  }
  async function exportMemory(input={},opts={}){
   const scopeId=scope(input),all=new Map();
@@ -579,7 +588,7 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   }
   return{entities,relations};
  }
-  const service={store,scope,getMemory,listMemories,getIdempotent,saveMemory,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,search,prewarm,maintain,
+  const service={store,scope,getMemory,listMemories,getIdempotent,saveMemory,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,reviewMemory,search,prewarm,maintain,
   warnings:()=>[legacyWarning,legacyScanWarning].filter(Boolean),
   warningDetails:()=>[...warningDetails.values()],
    async listScopes(){const map=new Map(store.listScopes().map(x=>[x.id,{...x}]));const fallback=safeScope(defaultScope());if(!map.has(fallback))map.set(fallback,{id:fallback,label:fallback,count:0});if(!config.scopeId&&!map.has(GLOBAL_SCOPE_ID))map.set(GLOBAL_SCOPE_ID,{id:GLOBAL_SCOPE_ID,label:'全局记忆',count:0});for(const row of await scanLegacy()){const id=scopeOf(row);if(config.scopeId&&id!==config.scopeId)continue;if(typeof row.id==='string'&&store.getMemory(id,row.id))continue;const current=map.get(id)??{id,label:id==='legacy:unknown'?'旧记忆（范围未记录）':id===GLOBAL_SCOPE_ID?'全局记忆':id,count:0};current.count++;map.set(id,current);}if(typeof legacy?.listKnowledgeScopes==='function'){try{for(const row of await legacy.listKnowledgeScopes({},{})){if(!row||typeof row.id!=='string'||!row.id||(config.scopeId&&row.id!==config.scopeId))continue;const current=map.get(row.id)??{id:row.id,label:row.id,count:0};current.knowledgeCount=Number.isSafeInteger(row.count)?row.count:0;current.knowledgeChunks=Number.isSafeInteger(row.chunks)?row.chunks:0;map.set(row.id,current);}}catch(error){warnKnowledge('scopes',error);}}const global=map.get(GLOBAL_SCOPE_ID);if(global)global.label='全局记忆';return [...map.values()];},

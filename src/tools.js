@@ -30,7 +30,7 @@ const TOOL_RESULT_OUTPUT = {
         },
     },
     render(_args, value) {
-        return [{ type: "text", text: JSON.stringify(value) }];
+    return [{ type: "text", text: JSON.stringify(value) }];
     },
 };
 function defineTool(spec) {
@@ -171,6 +171,8 @@ function makeTools(backend, config) {
                 userId: scopeId,
                 sessionId: plan.sessionId,
                 authorizedScopeIds: plan.authorizedScopeIds,
+                includeDisputed: args.includeDisputed === true,
+                includeHistorical: args.includeHistorical === true,
             }, { signal: ctx.signal, timeoutMs: config.timeoutMs })));
             const hits = mergeScopedRows(batches).sort((a, b) => Number(b.metadata?.rankScore ?? b.score ?? 0) - Number(a.metadata?.rankScore ?? a.score ?? 0)).slice(0, limit);
             return toolOk({
@@ -180,6 +182,7 @@ function makeTools(backend, config) {
                     content: String(hit.content),
                     score: Number.isFinite(hit.score) ? Number(hit.score.toFixed(3)) : 0,
                     timestamp: typeof hit.timestamp === "number" ? hit.timestamp : Date.now(),
+                    state: typeof hit.state === "string" ? hit.state : undefined,
                     metadata: hit.metadata && typeof hit.metadata === "object"
                         ? cleanObject(hit.metadata)
                         : {},
@@ -387,6 +390,8 @@ function makeTools(backend, config) {
                 userId: scopeId,
                 sessionId: plan.sessionId,
                 authorizedScopeIds: plan.authorizedScopeIds,
+                includeDisputed: args.includeDisputed === true,
+                includeHistorical: args.includeHistorical === true,
             }, { signal: ctx.signal, timeoutMs: config.timeoutMs })));
             const hits = mergeScopedRows(batches).sort((a, b) => Number(b.metadata?.rankScore ?? b.score ?? 0) - Number(a.metadata?.rankScore ?? a.score ?? 0)).slice(0, config.maxRecallItems);
             const prepared = formatPreparedContext(hits, maxBytes);
@@ -438,6 +443,36 @@ function makeTools(backend, config) {
             return toolOk({ id: result.id });
         }),
     });
+        const ocMemoryReview = defineTool({
+        name: "oc_memory_review",
+        description: "Review a memory: confirm, dispute, supersede, reject or restore it. Creates an auditable revision.",
+        kind: "read",
+        parameters: {
+            id: { type: "string", required: true, description: "Memory id to review." },
+            action: { type: "string", required: true, description: "confirm, dispute, supersede, reject or restore." },
+            expectedRevision: { type: "number", description: "Expected current revision." },
+            reason: { type: "string", required: true, description: "Audit reason in Chinese or English." },
+            supersededBy: { type: "string", description: "Required for supersede: replacement memory id." },
+            scope: MEMORY_SCOPE_PARAMETER,
+        },
+        execute: async (args, ctx) => runTool(async () => {
+            const id = String(args.id ?? "").trim();
+            const action = String(args.action ?? "").trim();
+            const reason = String(args.reason ?? "").trim();
+            if (!id || !action || !reason) return toolError("invalid_arguments", "id, action and reason are required");
+            if (!["confirm", "dispute", "supersede", "reject", "restore"].includes(action)) return toolError("invalid_arguments", "unsupported review action");
+            const plan = await asReadScopeConfig(backend, ctx, config, args.scope);
+            plan.timeoutMs = config.timeoutMs;
+            const scopeId = await locateMemoryScope(backend, plan, id, ctx);
+            const result = await backend.review({
+                id, action, reason,
+                expectedRevision: args.expectedRevision,
+                supersededBy: args.supersededBy,
+                scopeId, userId: scopeId, sessionId: plan.sessionId,
+            }, { signal: ctx.signal, timeoutMs: config.timeoutMs });
+            return toolOk({ id: result.id, revision: result.revision, state: result.state });
+        }),
+    });
     return [
         ...publicAndCompatibility(ocSearch, "memory_search", config?.legacyToolAliases === true),
         ...publicAndCompatibility(ocRemember, "memory_save", config?.legacyToolAliases === true),
@@ -445,6 +480,7 @@ function makeTools(backend, config) {
         ...publicAndCompatibility(ocMemoryGet, "memory_get", config?.legacyToolAliases === true),
         ...publicAndCompatibility(ocMemoryRevise, "memory_revise", config?.legacyToolAliases === true),
         ...publicAndCompatibility(ocMemoryRetire, "memory_retire", config?.legacyToolAliases === true),
+        ...publicAndCompatibility(ocMemoryReview, "memory_review", config?.legacyToolAliases === true),
         ...publicAndCompatibility(ocPrepareContext, "context_prepare", config?.legacyToolAliases === true),
         ...publicAndCompatibility(ocCaptureSource, "memory_capture_source", config?.legacyToolAliases === true),
     ];

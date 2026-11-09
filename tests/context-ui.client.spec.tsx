@@ -158,6 +158,7 @@ function api(): ContextApi {
     saveMemory: vi.fn(async () => baseMemory),
     reviseMemory: vi.fn(async () => baseMemory),
     transitionMemory: vi.fn(async () => baseMemory),
+    reviewMemory: vi.fn(async (input: any) => ({ ...baseMemory, state: input.action === 'dispute' ? 'disputed' : input.action === 'supersede' ? 'superseded' : 'current' })),
     retireMemory: vi.fn(async () => ({ ...baseMemory, lifecycle: 'retired' })),
     createEntity: vi.fn(),
     mergeEntities: vi.fn(),
@@ -2903,5 +2904,56 @@ describe('native context surfaces', () => {
     active.getBoundingClientRect = () => ({ left: 477.84375, right: 585.84375, width: 108 } as DOMRect)
     revealActiveSettingsNav(card)
     expect(scroller.scrollLeft).toBeCloseTo(336.84375, 3)
+  })
+
+
+  it('reviews a selected memory with disputed and superseded audit actions', async () => {
+    const a = api()
+    const host = await render(<ContextWorkbench api={a} onClose={() => {}} />)
+    const selectMemory = () =>
+      [...host.querySelectorAll('button')].find(item =>
+        item.textContent?.includes('source-backed memory'),
+      ) as HTMLButtonElement
+    await act(async () =>{  selectMemory().click() })
+    await act(async () =>{  button(host, '争议').click() })
+    let dialog = document.querySelector('[role="dialog"]')!
+    await act(async () =>{
+      setValue(dialog.querySelector('textarea')!, 'conflicting evidence')
+    })
+    await act(async () => {
+      button(dialog, '确认').click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(a.reviewMemory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scopeId: 'p',
+        id: 'm1',
+        expectedRevision: 1,
+        action: 'dispute',
+        reason: 'conflicting evidence',
+      }),
+      expect.anything(),
+    )
+    await act(async () =>{  selectMemory().click() })
+    await act(async () =>{  button(host, '替代').click() })
+    dialog = document.querySelector('[role="dialog"]')!
+    await act(async () => {
+      setValue(dialog.querySelector('#context-memory-superseded-by')!, 'memory:new')
+      setValue(dialog.querySelector('textarea')!, 'replaced by newer fact')
+    })
+    await act(async () => {
+      button(dialog, '确认').click()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(a.reviewMemory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'supersede',
+        supersededBy: 'memory:new',
+        reason: 'replaced by newer fact',
+      }),
+      expect.anything(),
+    )
   })
 })

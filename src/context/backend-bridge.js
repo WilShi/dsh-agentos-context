@@ -94,7 +94,7 @@ export function createBackendBridge({service,legacy,defaultScope,config={}}){
   const updated=await service.reviseMemory({scopeId,id:input.id,expectedRevision:input.expectedRevision??old.revision,content:input.content,reason:input.reason||'通过记忆工具修订',...(typeof input.sessionId==='string'&&input.sessionId?{sessionId:input.sessionId}:{})}, {...opts,actorRole:'tool'});
   return {deprecatedId:input.id,newId:updated.id,revision:updated.revision};
  };
- bridge.retire=async(input={},opts)=>{
+ bridge.review=async(input={},opts)=>{checkSignal(opts);const scopeId=scopeOf(input);const result=await service.reviewMemory({scopeId,id:input.id,action:input.action,expectedRevision:input.expectedRevision,reason:input.reason,supersededBy:input.supersededBy},{...opts,actorRole:'human'});return result;}; bridge.retire=async(input={},opts)=>{
   checkSignal(opts);const scopeId=scopeOf(input),old=await service.getMemory({scopeId,id:input.id},opts);
   if(!old)throw error('NOT_FOUND','没有可访问的记忆');checkSignal(opts);
   const updated=await service.retireMemory({scopeId,id:input.id,expectedRevision:input.expectedRevision??old.revision,reason:input.reason||'通过记忆工具停止召回',...(typeof input.sessionId==='string'&&input.sessionId?{sessionId:input.sessionId}:{})},opts);

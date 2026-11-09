@@ -52,6 +52,7 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'documents/delete',
   'memory/save',
   'memory/revise',
+  'memory/review',
   'memory/transition',
   'memory/retire',
   'memory/invalidate',

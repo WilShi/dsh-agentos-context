@@ -11,7 +11,7 @@
 - **分层与分域**：working / episodic / semantic / procedural，run → agent → workspace → user → app → global；工作区短期记忆可跨会话恢复，run 仍严格隔离。
 - **时间有效性**：validFrom / validTo 与过期时间参与默认检索；失效只新增修订，不删除历史。
 - **知识库**：本地解析 TXT、DOCX、XLSX、PPTX、PDF、ODT、ODS、ODP、ODG、RTF、EPUB；不调用外部解析服务。
-- **来源与审核**：不可变修订、来源 lineage、关系证据原文校验、pending → confirmed/rejected 人工审核。
+- **来源与审核**：不可变修订、来源 lineage、关系证据原文校验、pending → confirmed/rejected 人工审核；支持 disputed/superseded 冲突生命周期、历史检索与回滚。
 - **迁移与指标**：JSONL / JSON / Markdown 导入导出、dry-run 冲突预览、检索延迟、零命中率、通道与注入 token 指标。
 
 ## 安装

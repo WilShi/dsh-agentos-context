@@ -53,6 +53,7 @@ test('runtime skill documents every descriptive public tool and prefers no oc al
   'memory_list',
   'memory_recent_summaries',
   'memory_retire',
+  'memory_review',
   'memory_revise',
   'memory_save',
   'memory_search',

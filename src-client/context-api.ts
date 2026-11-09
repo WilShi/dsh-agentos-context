@@ -198,6 +198,17 @@ export interface ContextApi {
     },
     signal?: AbortSignal,
   ): Promise<ContextMemory>
+  reviewMemory(
+    input: {
+      scopeId: string
+      id: string
+      expectedRevision: number
+      action: 'confirm' | 'dispute' | 'supersede' | 'reject' | 'restore'
+      reason: string
+      supersededBy?: string
+    },
+    signal?: AbortSignal,
+  ): Promise<ContextMemory>
   retireMemory(
     input: {
       scopeId: string
@@ -441,6 +452,15 @@ export function createContextApi(rpc: ClientConnectionRpc): ContextApi {
       (
         await call<{ item: ContextMemory }>(
           'memory/transition',
+          input,
+          signal,
+          true,
+        )
+      ).item,
+    reviewMemory: async (input, signal) =>
+      (
+        await call<{ item: ContextMemory }>(
+          'memory/review',
           input,
           signal,
           true,

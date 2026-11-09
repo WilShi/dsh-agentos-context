@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.12.0 (2026-11-09)
+- Adds conflict lifecycle states, reviewed revisions, disputed/superseded retrieval filters, memory_review RPC/tools and bilingual workbench review UI.
+
 ## 0.11.0 (2026-11-09)
 - Adds bilingual MemoryRecord v2, host streaming distillation, source evidence and English fallback extraction. M2 conflict lifecycle and M3 graph/consolidation are next.
 
