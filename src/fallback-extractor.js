@@ -74,11 +74,11 @@ function classify(segment) {
     return entry(text, 'plan', 'episodic', .55);
   }
 
-  if (/(?:我|我们)(?:决定|已决定)|(?:决定|确定)(?:采用|使用|选择|将|把)|\b(?:we|i)(?:\s+have|'ve)?\s+decided\b|\bwe chose\b|\blet's use\b/iu.test(text)) {
+  if (/(?:我|我们)(?:决定|已决定)|(?:决定|确定)(?:采用|使用|选择|将|把)|\b(?:we|i|user|users?)(?:\s+have|'ve)?\s+decided\b|\bwe chose\b|\blet's use\b/iu.test(text)) {
     return entry(text, 'decision', 'semantic', .8);
   }
 
-  if (/(?:我|用户)?(?:喜欢|偏好|更喜欢|习惯于|希望(?:以后|始终)|以后(?:都|请)|回复(?:请|要)(?:保持|使用))|(?:\bi (?:prefer|like|would rather)\b)|(?:\bmy preference is\b)/iu.test(text)) {
+  if (/(?:我|用户)?(?:喜欢|偏好|更喜欢|习惯于|希望(?:以后|始终)|以后(?:都|请)|回复(?:请|要)(?:保持|使用))|(?:\b(?:i|we|user|users?)\s+(?:prefer|prefers|like|likes|would rather|love|loves)\b)|(?:\bmy preference is\b)/iu.test(text)) {
     return entry(text, 'preference', 'semantic', .75);
   }
 
@@ -91,7 +91,7 @@ function classify(segment) {
   }
 
   // First-person/project facts are explicit enough to avoid summarizing arbitrary tasks into facts.
-  if (/(?:^我叫|^我是|^我来自|^我住在|^我在.+工作|^我的.+是|^我负责|^我使用)|(?:^项目(?:名称)?(?:是|叫|使用|采用|基于)|^我们(?:使用|采用|基于|拥有|支持))|\b(?:i am|i'm|i live in|i work (?:at|for)|i am from|i'm from|my [^,.!?]{1,60} is|we use|our project (?:is|uses))\b/iu.test(text)) {
+  if (/(?:^我叫|^我是|^我来自|^我住在|^我在.+工作|^我的.+是|^我负责|^我使用)|(?:^项目(?:名称)?(?:是|叫|使用|采用|基于)|^我们(?:使用|采用|基于|拥有|支持))|\b(?:i am|i'm|i live in|i work (?:at|for)|i am from|i'm from|my [^,.!?]{1,60} is|my name is|user is|user lives|user works|we use|our project (?:is|uses))\b/iu.test(text)) {
     return entry(text, 'fact', 'semantic', .7);
   }
 

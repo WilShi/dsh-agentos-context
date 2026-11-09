@@ -45,7 +45,7 @@ const NON_CHAT = /embedding|rerank|web-search/i
 /** Generic automatic selection; deployment-specific model IDs are not hardcoded. */
 const PREFERENCE: string[] = []
 
-const SYSTEM_PROMPT = [
+export const SYSTEM_PROMPT = [
   '你是记忆提炼器。从「用户消息」中抽取值得保存的记忆。',
   '规则：',
   '- 没有长期价值（寒暄、一次性指令、对助手或插件本身的提问）→ 只输出 EMPTY',
@@ -55,6 +55,8 @@ const SYSTEM_PROMPT = [
   '- 只有消息明确提到的对象才放入 entities；没有对象时输出空数组',
   '- relations 的 subject/object 必须与 entities.name 完全一致，quote 必须逐字复制用户消息；不确定就不要输出关系',
   '- 每条一句话（≤50字），第三人称陈述（如「用户偏好…」），不要保留指令语气',
+  '- 中文消息用中文，English messages use English. Preserve the source language and do not translate.',
+  '- 可附 confidence（0–1）与 evidence.quote；quote 必须逐字来自用户消息，不确定时不要编造证据',
   '- memories 最多 3 条，entities 和 relations 各最多 12 条',
 ].join('\n')
 
@@ -96,6 +98,71 @@ export class DistillError extends Error {
     this.applyUrl = applyUrl
   }
 }
+
+export function parseDistilledEnvelope(out: string, sourceText: string): DistilledEnvelope | null {
+    if (!out || out === 'EMPTY') return { memories: [], entities: [], relations: [] }
+    const stripped = out.replace(/^```(?:json)?\s*|\s*```$/gi, '')
+    if (stripped.trim() === 'EMPTY') return { memories: [], entities: [], relations: [] }
+    try {
+      const parsed = JSON.parse(stripped) as { memories?: unknown; entities?: unknown; relations?: unknown }
+      if (!Array.isArray(parsed.memories)) return null
+      const memories = parsed.memories
+        .map((memory): DistilledMemory | null => {
+          if (typeof memory === 'string') {
+            const content = memory.trim().slice(0, 120)
+            return content ? { content, kind: 'fact', layer: 'semantic', importance: 0.7 } : null
+          }
+          if (!memory || typeof memory !== 'object' || Array.isArray(memory)) return null
+          const row = memory as Record<string, unknown>
+          const content = typeof row.content === 'string' ? row.content.trim().slice(0, 120) : ''
+          if (!content) return null
+          const kind = typeof row.kind === 'string' && KINDS.has(row.kind) ? row.kind as DistilledMemory['kind'] : 'fact'
+          const layer = typeof row.layer === 'string' && LAYERS.has(row.layer) ? row.layer as DistilledMemory['layer'] : 'semantic'
+          const importance = typeof row.importance === 'number' && Number.isFinite(row.importance) ? Math.max(0, Math.min(1, row.importance)) : layer === 'procedural' ? 0.8 : 0.7
+          return { content, kind, layer, importance }
+        })
+        .filter((memory): memory is DistilledMemory => memory !== null)
+        .slice(0, 3)
+      const entities = (Array.isArray(parsed.entities) ? parsed.entities : [])
+        .map((entity): DistilledEntity | null => {
+          if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null
+          const row = entity as Record<string, unknown>
+          const name = typeof row.name === 'string' ? row.name.trim().slice(0, 120) : ''
+          if (!name || typeof row.type !== 'string' || !ENTITY_TYPES.has(row.type)) return null
+          const aliases = (Array.isArray(row.aliases) ? row.aliases : [])
+            .filter((alias): alias is string => typeof alias === 'string')
+            .map(alias => alias.trim().slice(0, 120))
+            .filter((alias, index, all) => alias.length > 0 && alias !== name && all.indexOf(alias) === index)
+            .slice(0, 12)
+          return { name, type: row.type as DistilledEntity['type'], aliases }
+        })
+        .filter((entity): entity is DistilledEntity => entity !== null)
+        .filter((entity, index, all) => all.findIndex(candidate => candidate.name === entity.name) === index)
+        .slice(0, 12)
+      const entityNames = new Set(entities.map(entity => entity.name))
+      const relations = (Array.isArray(parsed.relations) ? parsed.relations : [])
+        .map((relation): DistilledRelation | null => {
+          if (!relation || typeof relation !== 'object' || Array.isArray(relation)) return null
+          const row = relation as Record<string, unknown>
+          const subject = typeof row.subject === 'string' ? row.subject.trim() : ''
+          const object = typeof row.object === 'string' ? row.object.trim() : ''
+          const quote = typeof row.quote === 'string' ? row.quote.trim() : ''
+          if (!subject || !object || subject === object || !entityNames.has(subject) || !entityNames.has(object)) return null
+          if (typeof row.predicate !== 'string' || !PREDICATES.has(row.predicate)) return null
+          if (!quote || quote.length > 1000 || !sourceText.includes(quote)) return null
+          return { subject, predicate: row.predicate as DistilledRelation['predicate'], object, quote }
+        })
+        .filter((relation): relation is DistilledRelation => relation !== null)
+        .slice(0, 12)
+      return { memories, entities, relations }
+    } catch {
+      return null
+    }
+  }
+
+
+
+
 
 export function createDistiller(ctx: DistillContext, config: DistillConfig) {
   /** 同一实例 /models 只拉一次；失败不缓存（下次重试）。 */
@@ -255,66 +322,8 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     }
     const data = responseData as { choices?: { message?: { content?: string } }[] }
     const out = (data.choices?.[0]?.message?.content ?? '').trim()
-    if (!out || out === 'EMPTY') return { memories: [], entities: [], relations: [] }
-    const stripped = out.replace(/^```(?:json)?\s*|\s*```$/gi, '')
-    if (stripped.trim() === 'EMPTY') return { memories: [], entities: [], relations: [] }
-    try {
-      const parsed = JSON.parse(stripped) as { memories?: unknown; entities?: unknown; relations?: unknown }
-      if (!Array.isArray(parsed.memories)) return null
-      const memories = parsed.memories
-        .map((memory): DistilledMemory | null => {
-          if (typeof memory === 'string') {
-            const content = memory.trim().slice(0, 120)
-            return content ? { content, kind: 'fact', layer: 'semantic', importance: 0.7 } : null
-          }
-          if (!memory || typeof memory !== 'object' || Array.isArray(memory)) return null
-          const row = memory as Record<string, unknown>
-          const content = typeof row.content === 'string' ? row.content.trim().slice(0, 120) : ''
-          if (!content) return null
-          const kind = typeof row.kind === 'string' && KINDS.has(row.kind) ? row.kind as DistilledMemory['kind'] : 'fact'
-          const layer = typeof row.layer === 'string' && LAYERS.has(row.layer) ? row.layer as DistilledMemory['layer'] : 'semantic'
-          const importance = typeof row.importance === 'number' && Number.isFinite(row.importance) ? Math.max(0, Math.min(1, row.importance)) : layer === 'procedural' ? 0.8 : 0.7
-          return { content, kind, layer, importance }
-        })
-        .filter((memory): memory is DistilledMemory => memory !== null)
-        .slice(0, 3)
-      const entities = (Array.isArray(parsed.entities) ? parsed.entities : [])
-        .map((entity): DistilledEntity | null => {
-          if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null
-          const row = entity as Record<string, unknown>
-          const name = typeof row.name === 'string' ? row.name.trim().slice(0, 120) : ''
-          if (!name || typeof row.type !== 'string' || !ENTITY_TYPES.has(row.type)) return null
-          const aliases = (Array.isArray(row.aliases) ? row.aliases : [])
-            .filter((alias): alias is string => typeof alias === 'string')
-            .map(alias => alias.trim().slice(0, 120))
-            .filter((alias, index, all) => alias.length > 0 && alias !== name && all.indexOf(alias) === index)
-            .slice(0, 12)
-          return { name, type: row.type as DistilledEntity['type'], aliases }
-        })
-        .filter((entity): entity is DistilledEntity => entity !== null)
-        .filter((entity, index, all) => all.findIndex(candidate => candidate.name === entity.name) === index)
-        .slice(0, 12)
-      const entityNames = new Set(entities.map(entity => entity.name))
-      const relations = (Array.isArray(parsed.relations) ? parsed.relations : [])
-        .map((relation): DistilledRelation | null => {
-          if (!relation || typeof relation !== 'object' || Array.isArray(relation)) return null
-          const row = relation as Record<string, unknown>
-          const subject = typeof row.subject === 'string' ? row.subject.trim() : ''
-          const object = typeof row.object === 'string' ? row.object.trim() : ''
-          const quote = typeof row.quote === 'string' ? row.quote.trim() : ''
-          if (!subject || !object || subject === object || !entityNames.has(subject) || !entityNames.has(object)) return null
-          if (typeof row.predicate !== 'string' || !PREDICATES.has(row.predicate)) return null
-          if (!quote || quote.length > 1000 || !sourceText.includes(quote)) return null
-          return { subject, predicate: row.predicate as DistilledRelation['predicate'], object, quote }
-        })
-        .filter((relation): relation is DistilledRelation => relation !== null)
-        .slice(0, 12)
-      return { memories, entities, relations }
-    } catch {
-      return null
-    }
+    return parseDistilledEnvelope(out, sourceText)
   }
-
   async function distillStructured(text: string): Promise<DistilledMemory[] | null> {
     const envelope = await distillEnvelope(text)
     return envelope === null ? null : envelope.memories

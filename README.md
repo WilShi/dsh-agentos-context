@@ -7,7 +7,7 @@ Local-first long-term agent memory, hybrid retrieval and a source-backed knowled
 - **Offline hybrid retrieval**: BM25, light English stems, CJK bigrams, adjacent phrases, graph evidence, RRF fusion and MMR diversification with scoped index caches.
 - **On-device semantic vectors**: Transformers.js is included, with multilingual-e5-small (384 dimensions) for cross-lingual recall. Model downloads require explicit consent and the cache is configurable.
 - **Standard endpoints (optional)**: OpenAI-compatible /v1/embeddings is supported. Remote HTTPS egress and model downloads are authorized independently; non-loopback plain HTTP is rejected.
-- **Automatic memory**: deterministic local extraction of preferences, decisions, constraints, facts, plans and outcomes. Chatter and unstructured task prompts are skipped by default. Model-backed distillation is optional.
+- **Automatic memory**: deterministic local extraction of preferences, decisions, constraints, facts, plans and outcomes in Chinese and English. Chatter and unstructured task prompts are skipped by default. Host-model distillation adds evidence, confidence and derived markers.
 - **Layers and scopes**: working / episodic / semantic / procedural and run → agent → workspace → user → app → global. Workspace working memory resumes across sessions; run remains session-private.
 - **Temporal validity**: validFrom / validTo and expiry are applied during retrieval. Invalidation appends a revision instead of deleting history.
 - **Knowledge base**: local parsing for TXT, DOCX, XLSX, PPTX, PDF, ODT, ODS, ODP, ODG, RTF and EPUB, without external parsing services.

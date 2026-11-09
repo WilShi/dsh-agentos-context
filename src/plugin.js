@@ -36,6 +36,7 @@ import { prepareContextDbPath } from "./context/runtime.js";
 import { createContextRpcHandler, safeContextError } from "./context/rpc-service.js";
 import { CONTEXT_RPC_ENDPOINTS, createContextRpcRoute } from "./context/rpc-route.ts";
 import { createDistiller } from "./gateway-distill.ts";
+import { createHostDistiller } from "./host-distill.ts";
 import { createObservability } from "./context/observability.js";
 import { assertTrustedGatewayBase } from "./gateway-policy.js";
 import { createEmbeddingProvider } from "./embedding-providers.ts";
@@ -171,7 +172,9 @@ export async function apply(ctx, config) {
     ctx.effect(() => async () => { usage.dispose(); await backend.dispose?.(); await embeddingProvider.dispose?.(); });
     // M6 蒸馏器：capture 分支按 config.distillOnCapture 决定是否调用；
     // 与 embedding 同样按次 resolve 密钥，轮换即时生效。
-    const distiller = createDistiller(ctx, resolved);
+    const distiller = resolved.distillProvider === 'gateway' || (resolved.distillProvider === 'auto' && (resolved.distillBaseUrl || resolved.embeddingBaseUrl))
+        ? createDistiller(ctx, resolved)
+        : createHostDistiller(ctx, resolved);
     // Authenticated Client Connection routes; no raw public webServer memory or credential endpoints.
     const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions });
     ctx.inject(["connection"], (inner) => {

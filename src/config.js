@@ -99,6 +99,7 @@ export const ConfigSchema = z.object({
     knowledgeSearchTimeoutMs: z.natural().default(30000),
     /** M6: distill captured prompts through a chat model before storing. */
     distillOnCapture: z.boolean().default(true).volatile(),
+    distillProvider: z.string().default("auto").volatile(),
     distillModel: z.string().default("").volatile(),
     distillBaseUrl: z.string().default(""),
     distillTimeoutMs: z.natural().default(20000),
@@ -319,6 +320,7 @@ export function resolveConfig(patchConfig) {
         knowledgeUploadTimeoutMs: patchConfig?.knowledgeUploadTimeoutMs ?? fromEnv.knowledgeUploadTimeoutMs ?? 600000,
         knowledgeSearchTimeoutMs: patchConfig?.knowledgeSearchTimeoutMs ?? fromEnv.knowledgeSearchTimeoutMs ?? 30000,
         distillOnCapture: patchConfig?.distillOnCapture ?? fromEnv.distillOnCapture ?? true,
+        distillProvider: ["auto", "host", "gateway"].includes(patchConfig?.distillProvider ?? fromEnv.distillProvider) ? (patchConfig?.distillProvider ?? fromEnv.distillProvider) : "auto",
         distillModel: patchConfig?.distillModel ?? fromEnv.distillModel ?? "",
         distillBaseUrl: patchConfig?.distillBaseUrl ?? fromEnv.distillBaseUrl ?? "",
         distillTimeoutMs: patchConfig?.distillTimeoutMs ?? fromEnv.distillTimeoutMs ?? 20000,

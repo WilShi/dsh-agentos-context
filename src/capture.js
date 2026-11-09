@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {humanMessageRows,sessionIdentity} from './context-origin.js';
 import {containsSecret} from './secrets.js';
 import {extractFallbackMemories,extractFallbackOntology} from './fallback-extractor.js';
+import {normalizeDistilledEnvelope,normalizeMemoryRecord} from './context/memory-record.js';
 export function registerCapture(ctx,backend,config,options={}){
  const distiller=options.distiller??null;let disposed=false,queued=0,tail=Promise.resolve();
  const seen=new Set();const abort=new AbortController();const warnings=new Set();
@@ -25,11 +26,11 @@ export function registerCapture(ctx,backend,config,options={}){
     // The pattern set is conservative; a false positive only skips one capture.
     if(containsSecret(text)){warn('SECRET_REJECTED');continue;}
     let entries=null,ontology=null,fallbackReason='';
-    const localFallback=()=>extractFallbackMemories(text).map(item=>({...item,distilled:false,localFallback:true,fallbackReason}));
+    const localFallback=()=>extractFallbackMemories(text).map(item=>normalizeMemoryRecord({...item,distilled:false,derived:false,localFallback:true,fallbackReason},text));
     if(distiller&&config.distillOnCapture){
      try{
       if(typeof distiller.distillEnvelope==='function'){
-       const envelope=await distiller.distillEnvelope(text);if(envelope){entries=envelope.memories.filter(x=>x&&typeof x.content==='string'&&x.content.trim()).slice(0,12).map(x=>({content:x.content,kind:x.kind,layer:x.layer,importance:x.importance,distilled:true}));ontology={entities:envelope.entities,relations:envelope.relations};}
+       const envelope=await distiller.distillEnvelope(text);if(envelope){const normalized=normalizeDistilledEnvelope(envelope,text);entries=normalized.memories.map(x=>({...x,distilled:true}));ontology={entities:normalized.entities,relations:normalized.relations};}
       }else if(typeof distiller.distillStructured==='function'){
        const facts=await distiller.distillStructured(text);if(Array.isArray(facts))entries=facts.filter(x=>x&&typeof x.content==='string'&&x.content.trim()).slice(0,12).map(x=>({content:x.content,kind:x.kind,layer:x.layer,importance:x.importance,distilled:true}));
       }else{
@@ -51,7 +52,7 @@ export function registerCapture(ctx,backend,config,options={}){
      if(disposed||abort.signal.aborted)continue;
      const sourceText=item.distilled?text.slice(0,2000):text;
      try{
-      const saved=await backend.captureSource({content:item.content,kind:item.kind,sourceType:item.distilled?'insight':'user_input',metadata:{sessionId,scopeId,sourceMessageId:row.id||null,captureId:row.key,actorRole:item.distilled?'assistant':'human',authorityKind:item.distilled?'derived':'direct-human',sourceActorRole:'human',sourceText,sourceTruncated:sourceText.length<row.text.length,lineageId:'user-message:'+row.key,...(item.distilled?{distilledFrom:'capture'}:{}),...(item.localFallback?{distillState:'local-fallback',contentKey:item.normalizeKey}:{}),...(item.fallbackReason?{distillFailure:item.fallbackReason}:{})},scopeId,userId:scopeId},{timeoutMs:config.requestTimeoutMs,signal:abort.signal,captureOrigin:{actorRole:item.distilled?'assistant':'human',kind:item.distilled?'derived-capture':'capture-fallback',sourceActorRole:'human',sourceContent:sourceText,complete:sourceText.length===row.text.length,lineageId:'user-message:'+row.key,layer:item.layer,importance:item.importance}});
+      const saved=await backend.captureSource({content:item.content,kind:item.kind,sourceType:item.distilled?'insight':'user_input',metadata:{sessionId,scopeId,sourceMessageId:row.id||null,captureId:row.key,actorRole:item.distilled?'assistant':'human',authorityKind:item.distilled?'derived':'direct-human',sourceActorRole:'human',sourceText,sourceTruncated:sourceText.length<row.text.length,lineageId:'user-message:'+row.key,evidence:item.evidence,confidence:item.confidence,language:item.language,schemaVersion:item.schemaVersion,derived:item.derived===true,...(item.validityError?{validityError:item.validityError}:{}),...(item.distilled?{distilledFrom:'capture'}:{}),...(item.localFallback?{distillState:'local-fallback',contentKey:item.normalizeKey}:{}),...(item.fallbackReason?{distillFailure:item.fallbackReason}:{})},validFrom:item.validFrom,validTo:item.validTo,scopeId,userId:scopeId},{timeoutMs:config.requestTimeoutMs,signal:abort.signal,captureOrigin:{actorRole:item.distilled?'assistant':'human',kind:item.distilled?'derived-capture':'capture-fallback',sourceActorRole:'human',sourceContent:sourceText,complete:sourceText.length===row.text.length,lineageId:'user-message:'+row.key,layer:item.layer,importance:item.importance,lifecycle:item.lifecycle}});
       if(!sourceMemoryId&&typeof saved?.id==='string')sourceMemoryId=saved.id;
      }catch(error){warn(error?.code??'WRITE_UNAVAILABLE');}
     }

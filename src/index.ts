@@ -100,6 +100,8 @@ export interface Config {
   knowledgeSearchTimeoutMs?: number
   /** Whether captured prompts are distilled before storage. */
   distillOnCapture: Volatile<boolean>
+  /** Model route used for structured capture: host, gateway or automatic selection. */
+  distillProvider: Volatile<'auto' | 'host' | 'gateway'>
   /** Distillation model identifier; an empty value selects an available model. */
   distillModel: Volatile<string>
   /** Distillation gateway override; an empty value uses the embedding gateway. */

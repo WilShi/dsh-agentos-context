@@ -1,5 +1,8 @@
 # agentOS context Implementation Status
 
+## 0.11.0 (2026-11-09)
+- Adds bilingual MemoryRecord v2, host streaming distillation, source evidence and English fallback extraction. M2 conflict lifecycle and M3 graph/consolidation are next.
+
 ## 0.10.14 (2026-11-08)
 - Unifies recency/provenance identity and warm/cold index membership; future-valid records activate without a rebuild.
 
