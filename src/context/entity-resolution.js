@@ -26,7 +26,7 @@ export function resolveEntityDuplicates(store, scopeId, reason = 'Automatic enti
   const groups = groupEntitiesForResolution(store.listEntities({ scopeId, limit: 500 }));
   const results = [];
   for (const group of groups) {
-    const members = [...group.members].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const members = [...group.members].sort((a, b) => (a.recordedAt ?? 0) - (b.recordedAt ?? 0) || String(a.id).localeCompare(String(b.id)));
     let canonical = members[0];
     const mergedIds = [];
     for (const duplicate of members.slice(1)) {

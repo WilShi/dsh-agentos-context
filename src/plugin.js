@@ -178,6 +178,7 @@ export async function apply(ctx, config) {
     const distiller = resolved.distillProvider === 'gateway' || (resolved.distillProvider === 'auto' && (resolved.distillBaseUrl || resolved.embeddingBaseUrl))
         ? createDistiller(ctx, resolved)
         : createHostDistiller(ctx, resolved);
+    consolidationWorker = createConsolidationWorker({ store: contextStore, service: contextService, config: resolved, logger: ctx.logger });
     // Authenticated Client Connection routes; no raw public webServer memory or credential endpoints.
     const rpcHandler = createContextRpcHandler({ service: contextService, credentials: ctx.credentials, config: resolved, distiller, sessions: ctx.sessions, consolidationWorker });
     ctx.inject(["connection"], (inner) => {
@@ -224,7 +225,6 @@ export async function apply(ctx, config) {
     // Skill and command
     disposers.push(registerSkill(ctx));
     disposers.push(registerCommand(ctx, backend, resolved, embeddingProvider));
-    consolidationWorker = createConsolidationWorker({ store: contextStore, service: contextService, config: resolved, logger: ctx.logger });
     if (resolved.consolidationEnabled) consolidationWorker.start();
     ctx.effect(() => consolidationWorker.stop());
     ctx.effect(() => {
