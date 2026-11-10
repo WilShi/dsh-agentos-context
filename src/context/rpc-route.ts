@@ -50,6 +50,7 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'document/reindex',
   'document/delete',
   'documents/delete',
+  'memory/distill',
   'memory/save',
   'memory/revise',
   'memory/review',

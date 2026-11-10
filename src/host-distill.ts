@@ -8,20 +8,21 @@ interface HostLlm {
   stream(options: Record<string, unknown>): AsyncIterable<unknown>
 }
 export interface HostDistillContext { llm?: HostLlm }
-export interface HostDistillConfig extends DistillConfig { distillProvider?: string }
+export interface HostDistillConfig extends DistillConfig { distillProvider?: string; answerProvider?: string; answerModel?: string }
 
 function unavailable(message: string): never {
   throw new DistillError('DISTILL_UNAVAILABLE', message)
 }
 
 export function createHostDistiller(ctx: HostDistillContext, config: HostDistillConfig) {
-  const provider = () => config.distillProvider || ctx.llm?.listProviders()[0]?.id
+  const provider = () => config.answerProvider || (['auto', 'host', 'gateway'].includes(config.distillProvider ?? '') ? undefined : config.distillProvider) || ctx.llm?.listProviders()[0]?.id
   const requireLlm = () => {
     if (!ctx.llm) unavailable('宿主模型服务不可用，已回退到本地规则')
     return ctx.llm
   }
   async function resolveChatModel(): Promise<string> {
-    if (config.distillModel) return config.distillModel
+    const selected = config.distillModel || config.answerModel
+    if (selected) return selected
     const llm = requireLlm()
     const providerId = provider()
     if (!providerId) unavailable('未配置宿主模型提供方')
