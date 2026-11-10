@@ -113,6 +113,8 @@ export const ConfigSchema = z.object({
     distillMaxTokens: z.natural().default(2048),
     /** M6: semantic dedup on remember() write path. */
     dedupEnabled: z.boolean().default(true),
+    semanticSkipIfStrongBm25: z.boolean().default(false).volatile(),
+    sessionDiversityEnabled: z.boolean().default(false).volatile(),
     dedupSkipThreshold: z.number().default(0.95),
     dedupReviseThreshold: z.number().default(0.85),
     /** agentOS context sidecar: empty path uses <OPENCONTEXT_HOME>/agentos-context/context.db. */
@@ -337,6 +339,8 @@ export function resolveConfig(patchConfig) {
         distillTimeoutMs: patchConfig?.distillTimeoutMs ?? fromEnv.distillTimeoutMs ?? 20000,
         distillMaxTokens: patchConfig?.distillMaxTokens ?? fromEnv.distillMaxTokens ?? 2048,
         dedupEnabled: patchConfig?.dedupEnabled ?? fromEnv.dedupEnabled ?? true,
+        semanticSkipIfStrongBm25: patchConfig?.semanticSkipIfStrongBm25 ?? fromEnv.semanticSkipIfStrongBm25 ?? false,
+        sessionDiversityEnabled: patchConfig?.sessionDiversityEnabled ?? fromEnv.sessionDiversityEnabled ?? false,
         dedupSkipThreshold: patchConfig?.dedupSkipThreshold ?? fromEnv.dedupSkipThreshold ?? 0.95,
         dedupReviseThreshold: patchConfig?.dedupReviseThreshold ?? fromEnv.dedupReviseThreshold ?? 0.85,
         contextDbPath: patchConfig?.contextDbPath ?? envContextDbPath ?? "",

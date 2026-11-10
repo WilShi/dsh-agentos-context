@@ -119,6 +119,10 @@ export interface Config {
   distillMaxTokens?: number
   /** Whether semantic duplicate handling runs before a memory write. */
   dedupEnabled?: boolean
+  /** Skip vector search for a very strong single-channel BM25 match. */
+  semanticSkipIfStrongBm25?: boolean
+  /** Optional per-session diversity caps; off by default to preserve ranking. */
+  sessionDiversityEnabled?: boolean
   /** Similarity at or above which an incoming memory is skipped. */
   dedupSkipThreshold?: number
   /** Similarity at or above which an incoming memory becomes a revision candidate. */

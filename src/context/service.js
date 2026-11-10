@@ -56,6 +56,7 @@ const temporal=x=>x?.knownAt!==undefined||x?.validAt!==undefined;
 const limitOf=x=>Number.isSafeInteger(x)&&x>0?Math.min(x,500):100;
 function active(row,at=Date.now(),includeDisputed=false,includeHistorical=false){return temporalActive(row,at,includeDisputed,includeHistorical);}
 function inQueryTime(row,range){if(!range)return true;const hasValidity=Number.isFinite(row.validFrom)||Number.isFinite(row.validTo);if(!hasValidity)return true;const from=Number.isFinite(row.validFrom)?row.validFrom:-Infinity;const to=Number.isFinite(row.validTo)?row.validTo:Infinity;if(Number.isFinite(range.to)&&from>=range.to)return false;if(Number.isFinite(range.from)&&to<range.from)return false;return true;}
+function sessionDiversify(rows,plan){const cap=plan.multiHop?3:2,groups=new Map(),ungrouped=[];for(const row of rows){const key=row.metadata?.locomoSessionId??row.metadata?.conversationId??row.metadata?.sessionId;if(!key){ungrouped.push(row);continue;}const group=groups.get(key)??[];group.push(row);groups.set(key,group);}const score=row=>Number(row.metadata?.rankScore??row.score??0);const selected=[];for(const group of groups.values()){group.sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)));selected.push(...group.slice(0,cap));}selected.push(...ungrouped);selected.sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)));return selected;}
 function warnKnowledge(operation,error){
  const code=typeof error?.code==='string'?error.code:'UNKNOWN';
  const message=typeof error?.message==='string'?error.message:String(error);
@@ -337,8 +338,10 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   const usable=row=>active(row,Date.now(),includeDisputed,includeHistorical)&&inQueryTime(row,queryPlan.timeRange)&&!excluded.has(row.id)&&usableInSession(row,input.sessionId)&&!isLowValueMemoryText(row.content);
   const lexicalHits=retrievalFor(scopeId,{includeDisputed,includeHistorical}).search(query,Math.max(100,limit*8)).filter(hit=>usable(hit)&&hit.score>=Math.min(.3,threshold));
   if(lexicalHits.length)channels.push({mode:'bm25',weight:1.2,hits:lexicalHits});
-  if(vectorIndex){
-   const semanticLimit=Math.max(100,limit*8),queries=semanticQueries(searchQuery);
+  const semanticQueryList=vectorIndex?semanticQueries(searchQuery):[];
+  const skipSemantic=config.semanticSkipIfStrongBm25===true&&lexicalHits[0]?.score>=.9&&semanticQueryList.length===1&&queryPlan.type==='current'&&!queryPlan.multiHop;
+  const semanticPromise=(async()=>{if(vectorIndex&&!skipSemantic){
+   const semanticLimit=Math.max(100,limit*8),queries=semanticQueryList;
    const batches=await Promise.all(queries.map(value=>vectorIndex.search({scopeId,query:value,limit:semanticLimit,minScore:threshold},opts)));
    for(let queryIndex=0;queryIndex<batches.length;queryIndex++){
     const hits=[];
@@ -350,6 +353,7 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
    if(typeof vectorIndex.lastError==='function'&&vectorIndex.lastError())observability?.recordVectorError?.(vectorIndex.lastError());
    }
   }
+ })();
   const legacyHits=await legacyRead('search',{query,userId:scopeId,scopeId,limit,threshold},opts),legacyChannel=[];
   for(const raw of legacyHits){
    if(typeof raw.id!=='string'||typeof raw.content!=='string'||scopeOf(raw)!==scopeId||excluded.has(raw.id))continue;
@@ -375,13 +379,15 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
    }
    if(hits.length)channels.push({mode:'graph',weight:queryPlan.multiHop===true?.75:.55,hits});
   }
+  await semanticPromise;
   const ranked=queryPlan.type==='current'&&!queryPlan.multiHop?fuseRankings(channels,{query,limit:Math.max(50,limit),now:Date.now()}):mergeEvidence(channels,{query,limit:Math.max(50,limit),now:Date.now(),plan:queryPlan});
   const preferred=[];
   for(const id of policyMatches?policy.preferredIds:[]){
    if(excluded.has(id))continue;const row=await getMemory({scopeId,id},opts);if(!usable(row))continue;
    preferred.push({...row,score:1,metadata:{...row.metadata,searchMode:'preferred',searchModes:['preferred'],retrievalScore:1,rankScore:1.3}});
   }
-  const merged=[...preferred,...ranked.filter(row=>!preferred.some(item=>item.id===row.id))],results=diversifyMemoryResults(merged,limit,query);
+  const sessionRanked=config.sessionDiversityEnabled===true?sessionDiversify(ranked,queryPlan):ranked;
+  const merged=[...preferred,...sessionRanked.filter(row=>!preferred.some(item=>item.id===row.id))],results=diversifyMemoryResults(merged,limit,query);
   const withStates=results.map(row=>({...row,state:memoryState(row)}));
   observability?.recordSearch?.({latencyMs:Date.now()-searchStartedAt,hitCount:withStates.length,channels:[...new Set(withStates.flatMap(row=>row.metadata?.searchModes??[]))]});
   return withStates;
