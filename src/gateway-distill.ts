@@ -99,7 +99,7 @@ export class DistillError extends Error {
   }
 }
 
-export function parseDistilledEnvelope(out: string, sourceText: string): DistilledEnvelope | null {
+export function parseDistilledEnvelope(out: string, sourceText: string, options: { maxMemories?: number } = {}): DistilledEnvelope | null {
     if (!out || out === 'EMPTY') return { memories: [], entities: [], relations: [] }
     const stripped = out.replace(/^```(?:json)?\s*|\s*```$/gi, '')
     if (stripped.trim() === 'EMPTY') return { memories: [], entities: [], relations: [] }
@@ -122,7 +122,7 @@ export function parseDistilledEnvelope(out: string, sourceText: string): Distill
           return { content, kind, layer, importance }
         })
         .filter((memory): memory is DistilledMemory => memory !== null)
-        .slice(0, 3)
+        .slice(0, Math.max(1, Math.min(12, options.maxMemories ?? 3)))
       const entities = (Array.isArray(parsed.entities) ? parsed.entities : [])
         .map((entity): DistilledEntity | null => {
           if (!entity || typeof entity !== 'object' || Array.isArray(entity)) return null
@@ -250,6 +250,7 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     key: string,
     model: string,
     sourceText: string,
+    systemPrompt = SYSTEM_PROMPT,
   ): Promise<{ response: Response; data?: unknown }> {
     for (let attempt = 0; ; attempt++) {
       let response: Response
@@ -265,7 +266,7 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
             // output budget before they emit the required JSON object.
             reasoning_effort: 'low',
             messages: [
-              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'system', content: systemPrompt },
               { role: 'user', content: `用户消息：${sourceText}` },
             ],
           }),
@@ -301,11 +302,11 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     }
   }
 
-  async function distillEnvelope(text: string): Promise<DistilledEnvelope | null> {
+  async function distillEnvelope(text: string, options: { systemPrompt?: string; maxMemories?: number } = {}): Promise<DistilledEnvelope | null> {
     const sourceText = text.slice(0, 2000)
     const gateway = base()
     const [key, model] = await Promise.all([resolveKey(), resolveChatModel()])
-    const { response, data: responseData } = await requestDistillation(gateway, key, model, sourceText)
+    const { response, data: responseData } = await requestDistillation(gateway, key, model, sourceText, options.systemPrompt)
     if (!response.ok) {
       const body = await response.json().catch(() => ({})) as { code?: number }
       if (body.code === 803) {
@@ -322,7 +323,7 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     }
     const data = responseData as { choices?: { message?: { content?: string } }[] }
     const out = (data.choices?.[0]?.message?.content ?? '').trim()
-    return parseDistilledEnvelope(out, sourceText)
+    return parseDistilledEnvelope(out, sourceText, options)
   }
   async function distillStructured(text: string): Promise<DistilledMemory[] | null> {
     const envelope = await distillEnvelope(text)

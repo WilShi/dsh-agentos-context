@@ -8,6 +8,7 @@ Local-first long-term agent memory, hybrid retrieval and a source-backed knowled
 - **On-device semantic vectors**: Transformers.js is included, with multilingual-e5-small (384 dimensions) for cross-lingual recall. Model downloads require explicit consent and the cache is configurable.
 - **Standard endpoints (optional)**: OpenAI-compatible /v1/embeddings is supported. Remote HTTPS egress and model downloads are authorized independently; non-loopback plain HTTP is rejected.
 - **Automatic memory**: deterministic local extraction of preferences, decisions, constraints, facts, plans and outcomes in Chinese and English. Chatter and unstructured task prompts are skipped by default. Host-model distillation adds evidence, confidence and derived markers.
+- **Evidence windows**: per-turn source text plus neighboring turns preserve names, dates and exact evidence while reducing full-session prompt cost.
 - **Automatic consolidation**: alias-aware entity merging, repeated-preference/failure observations and procedural candidates with source-backed audit trails.
 - **Query planning and evidence quality**: bilingual temporal, disputed, procedural and multi-hop planning with answer/citation support metrics and same-budget evaluation.
 - **External access**: authenticated SDK, bounded file/HTTP connectors and a real-model answer evaluation entrypoint; see [SDK documentation](docs/SDK.md).

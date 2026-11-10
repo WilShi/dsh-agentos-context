@@ -42,6 +42,10 @@ const http = createHttpConnector({ allowedHosts: ['docs.example.com'] })
 
 File connectors reject paths outside the configured root and cap reads at 1 MB by default. HTTP connectors require an explicit host allowlist, HTTPS outside loopback, bounded responses and remove credential-like query parameters from captured URLs.
 
+## Distilled and turn-based ingestion
+
+`memory/distill` can split long sessions into source-backed candidates. `mode: 'turns'` preserves each dialogue turn without model rewriting; `window: 1` includes the previous and next turn for context while `window: 0` stores only the current turn. Candidates created by model distillation remain `candidate` until `memory/review confirm`.
+
 ## Real-model answer evaluation
 
 `answer/evaluate` retrieves evidence, optionally packs it into `evidenceTokenBudget` (default 0, unbounded), calls the host streaming model and evaluates the returned JSON answer/citations against the actual packed sources. The answer-level `tokenBudget` is separate from the evidence budget. Responses include `evidenceTokens`, `evidenceTruncated` and the packed evidence. Set `evidenceTokenBudget: 7000` explicitly for budget-matched evaluations. It is separate from deterministic extractive fixtures.

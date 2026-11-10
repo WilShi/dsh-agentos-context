@@ -35,6 +35,25 @@ test('memory/distill chunks long sessions without dropping source text', async (
   await service.close()
 })
 
+test('memory/distill mode turns preserves exact turns, dates and active evidence', async () => {
+  const store = createContextStore({dbPath:':memory:'})
+  const service = createContextService({store, legacy, config:{}, defaultScope:()=> 'local:test'})
+  const handler = createContextRpcHandler({service,credentials:{},config:{},distiller:{},sessions:undefined})
+  const text = 'Session 28 (7:36 pm on 21 October, 2022)\n[D28:19] James: My mother came to see me with her army friend two days ago.\n[D28:20] James: We had fun.'
+  const result = await handler('memory/distill',{scopeId:'local:test',content:text,kind:'fact',mode:'turns',metadata:{locomoSessionNumber:28}},new AbortController().signal)
+  assert.equal(result.items.length, 2)
+  assert.equal(result.items[0].lifecycle, 'active')
+  assert.equal(result.items[0].metadata.diaId, 'D28:19')
+  assert.equal(result.items[0].validFrom, Date.UTC(2022,9,21))
+  assert.equal(result.items[0].source.content.includes('My mother came'), true)
+  assert.equal(result.items[0].metadata.contextWindow, 1)
+  assert.equal(result.items[0].content.includes('We had fun'), true)
+  const hits = await service.search({scopeId:'local:test',query:'mother army friend',limit:2})
+  assert.equal(hits.length > 0, true)
+  assert.equal(hits.some(row => row.source.content.includes('My mother came')), true)
+  await service.close()
+})
+
 test('memory/distill reports missing distiller clearly', async () => {
   const store = createContextStore({dbPath:':memory:'})
   const service = createContextService({store, legacy, config:{}, defaultScope:()=> 'local:test'})

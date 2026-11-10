@@ -37,11 +37,11 @@ export function createHostDistiller(ctx: HostDistillContext, config: HostDistill
     if (!providerId) return []
     return (await llm.listModels(providerId)).map(item => item.id).filter(id => id && !/embedding|rerank|web-search/i.test(id))
   }
-  async function generateText(model: string, sourceText: string): Promise<string> {
+  async function generateText(model: string, sourceText: string, systemPrompt = SYSTEM_PROMPT): Promise<string> {
     const llm = requireLlm()
     const assembler = new BlockAssembler()
     const options = {
-      provider: provider(), model, system: SYSTEM_PROMPT,
+      provider: provider(), model, system: systemPrompt,
       messages: [{ role: 'user', content: [{ type: 'text', text: sourceText }] }],
       maxTokens: config.distillMaxTokens,
       signal: AbortSignal.timeout(config.distillTimeoutMs),
@@ -58,10 +58,10 @@ export function createHostDistiller(ctx: HostDistillContext, config: HostDistill
     if (finish.kind === 'max-tokens') throw new DistillError('DISTILL_MAX_TOKENS', '宿主模型输出被截断')
     return assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')
   }
-  async function distillEnvelope(text: string): Promise<DistilledEnvelope | null> {
+  async function distillEnvelope(text: string, options: { systemPrompt?: string; maxMemories?: number } = {}): Promise<DistilledEnvelope | null> {
     const sourceText = text.slice(0, 2000)
     const model = await resolveChatModel()
-    return parseDistilledEnvelope(await generateText(model, sourceText), sourceText)
+    return parseDistilledEnvelope(await generateText(model, sourceText, options.systemPrompt), sourceText, options)
   }
   async function distillStructured(text: string) {
     const envelope = await distillEnvelope(text)

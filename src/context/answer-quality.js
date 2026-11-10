@@ -26,12 +26,12 @@ export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, e
   let supportedCitations = 0;
   for (const citation of citations) {
     const source = sourceById.get(citation.id) ?? sourceById.get(citation.sourceId);
-    const sourceText = typeof source === 'string' ? source : source?.content ?? source?.quote;
+    const sourceText = typeof source === 'string' ? source : source?.metadata?.contextText ?? (source?.metadata?.sourceHeader ? source.metadata.sourceHeader + '\n' : '') + (source?.source?.content ?? source?.content ?? source?.quote);
     if (sourceText && normalized(sourceText).includes(normalized(citation.quote))) supportedCitations++;
   }
   const supports = sentence => citations.some(citation => {
     const source = sourceById.get(citation.id) ?? sourceById.get(citation.sourceId);
-    const sourceText = typeof source === 'string' ? source : source?.content ?? source?.quote;
+    const sourceText = typeof source === 'string' ? source : source?.metadata?.contextText ?? (source?.metadata?.sourceHeader ? source.metadata.sourceHeader + '\n' : '') + (source?.source?.content ?? source?.content ?? source?.quote);
     return sourceText && normalized(sourceText).includes(normalized(sentence));
   });
   const claims = sentences.flatMap(sentence => {
