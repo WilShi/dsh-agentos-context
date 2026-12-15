@@ -251,13 +251,14 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     model: string,
     sourceText: string,
     systemPrompt = SYSTEM_PROMPT,
+    routeEventId?: string,
   ): Promise<{ response: Response; data?: unknown }> {
     for (let attempt = 0; ; attempt++) {
       let response: Response
       try {
         response = await fetch(`${gateway}/chat/completions`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...(routeEventId ? { 'Idempotency-Key': routeEventId, 'X-Request-Id': routeEventId } : {}) },
           body: JSON.stringify({
             model,
             max_tokens: config.distillMaxTokens,
@@ -302,11 +303,11 @@ export function createDistiller(ctx: DistillContext, config: DistillConfig) {
     }
   }
 
-  async function distillEnvelope(text: string, options: { systemPrompt?: string; maxMemories?: number } = {}): Promise<DistilledEnvelope | null> {
+  async function distillEnvelope(text: string, options: { systemPrompt?: string; maxMemories?: number; routeEventId?: string } = {}): Promise<DistilledEnvelope | null> {
     const sourceText = text.slice(0, 2000)
     const gateway = base()
     const [key, model] = await Promise.all([resolveKey(), resolveChatModel()])
-    const { response, data: responseData } = await requestDistillation(gateway, key, model, sourceText, options.systemPrompt)
+    const { response, data: responseData } = await requestDistillation(gateway, key, model, sourceText, options.systemPrompt, options.routeEventId)
     if (!response.ok) {
       const body = await response.json().catch(() => ({})) as { code?: number }
       if (body.code === 803) {

@@ -21,7 +21,8 @@ const isFile = async (rel) => {
 const EXPECTED_NAME = '@wilshi/dsh-agentos-context';
 const REQUIRED_HOST_PEERS = {
   '@deepseek-ai/cordis': '^4.0.5',
-  '@deepseek-ai/dsh-tools': '^0.2.1-rc.5',
+  // The published plugin supports both DSH 0.2 and 0.3 host tool APIs.
+  '@deepseek-ai/dsh-tools': '>=0.2.1-rc.5 <0.4.0-0',
   '@deepseek-ai/schemastery': '^3.18.5',
 };
 const OPTIONAL_PEERS = ['@melandlabs/opencontext'];
@@ -57,6 +58,13 @@ if (!(pkg.dsh?.client?.inject ?? []).includes('@deepseek-ai/dsh-client-ui-settin
 
 // --- entrypoints ----------------------------------------------------------
 if (pkg.main !== 'lib/index.js') fail('main-entry:' + String(pkg.main));
+for (const binTarget of Object.values(pkg.bin ?? {})) {
+  const relative = String(binTarget).replace(/^\.\//u, '')
+  if (!(await isFile(relative))) { fail('missing-bin:' + relative); continue }
+  const content = await readFile(path.join(root, relative), 'utf8')
+  if (!content.startsWith('#!/usr/bin/env node\n')) fail('bin-shebang:' + relative)
+  if ((((await stat(path.join(root, relative))).mode) & 0o111) === 0) fail('bin-not-executable:' + relative)
+}
 const exportsMap = pkg.exports ?? {};
 const exportTargets = [];
 for (const [subpath, value] of Object.entries(exportsMap)) {

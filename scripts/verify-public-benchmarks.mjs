@@ -151,13 +151,15 @@ process.env.OPENCONTEXT_DSH_TRUSTED_GATEWAY_BASES ??= gateway
 const chatModel = process.env.AGENTOS_CONTEXT_CHAT_MODEL ?? 'gpt-4o-mini'
 progress('[benchmark] resolved local model credential')
 const deterministic = process.env.AGENTOS_BENCH_DETERMINISTIC === '1'
+// Optional local-only retrieval vectors with real model chat still enabled.
+const deterministicEmbedding = process.env.AGENTOS_BENCH_DETERMINISTIC_EMBEDDING === '1'
 const skipChat = process.env.AGENTOS_BENCH_SKIP_CHAT === '1'
 let embeddingDimensions
 const embedding = {
-  getModelName: () => deterministic ? 'deterministic-lexical-hash-512' : 'bgem3-embedding',
+  getModelName: () => deterministic || deterministicEmbedding ? 'deterministic-lexical-hash-512' : 'bgem3-embedding',
   getDimensions: () => embeddingDimensions,
   async embedDocuments(texts) {
-    if (deterministic) {
+    if (deterministic || deterministicEmbedding) {
       embeddingDimensions = 512
       return texts.map(text => deterministicVector(text, embeddingDimensions))
     }

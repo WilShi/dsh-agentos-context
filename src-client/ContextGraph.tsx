@@ -24,10 +24,18 @@ import type { GraphLayoutMode, GraphSelectIntent } from './ContextGraph3D.tsx'
 import {
   exploreGraph,
   graphNeighborhood,
+  graphNodeLinks,
   nextSearchMatch,
   shortestGraphPath,
 } from './graph-exploration.ts'
 import { ALL_SCOPES_ID } from './context-all-scopes.ts'
+import {
+  loadGraphViews,
+  storeGraphViews,
+  upsertGraphView,
+  type GraphViewState,
+  type SavedGraphView,
+} from './graph-saved-views.ts'
 import styles from './Context.module.css'
 import { localized, t } from './i18n.ts'
 
@@ -78,6 +86,13 @@ function rememberDimension(value: GraphDimension) {
     window.localStorage.setItem('agentos-context.graph-dimension-v2', value)
   } catch {
     /* Storage is optional. */
+  }
+}
+function graphViewStorage(): Storage | null {
+  try {
+    return window.localStorage
+  } catch {
+    return null
   }
 }
 
@@ -379,6 +394,7 @@ export function ContextGraph({
   }, [])
   const fullscreenRequested = useRef(false)
   const pathAnchorId = useRef<string | null>(null)
+  const restoringViewRef = useRef(false)
   const [rootId, setRootId] = useState(''),
     [filter, setFilter] = useState(''),
     [nodeType, setNodeType] = useState('all'),
@@ -404,6 +420,9 @@ export function ContextGraph({
     [path, setPath] = useState<{ nodeIds: string[]; edgeIds: string[] } | null>(
       null,
     )
+  const [savedViews, setSavedViews] = useState<SavedGraphView[]>([])
+  const [viewName, setViewName] = useState('')
+  const [viewNotice, setViewNotice] = useState('')
   const requestLimit = 1500,
     knownAt = known ? Date.parse(known) : undefined,
     validAt = valid ? Date.parse(valid) : undefined
@@ -879,14 +898,18 @@ export function ContextGraph({
     })
   }
   useEffect(() => {
+    const restoringView = restoringViewRef.current
+    restoringViewRef.current = false
     setExpanded(new Set())
     setSelected(null)
     setViewMode('nodes')
-    setFilter('')
-    setNodeType('all')
-    setEdgeType('all')
-    setOrigin('all')
-    setNodeScope('all')
+    if (!restoringView) {
+      setFilter('')
+      setNodeType('all')
+      setEdgeType('all')
+      setOrigin('all')
+      setNodeScope('all')
+    }
     setZoom(1)
     setPath(null)
     pathAnchorId.current = null
@@ -965,6 +988,55 @@ export function ContextGraph({
     pathAnchorId.current = node.id
     setPath(null)
     focusNode(node.id)
+  }
+  useEffect(() => {
+    const storage = graphViewStorage()
+    setSavedViews(storage ? loadGraphViews(storage, scopeId) : [])
+    setViewNotice('')
+  }, [scopeId])
+  const currentViewState = (): GraphViewState => ({
+    rootId,
+    depth,
+    pending,
+    known,
+    valid,
+    query: filter,
+    nodeType,
+    edgeType,
+    origin,
+    nodeScope,
+    layer: layerFilter,
+    dimension,
+    layoutMode,
+  })
+  const saveCurrentView = () => {
+    const name = viewName.trim()
+    if (!name) return
+    const id = globalThis.crypto?.randomUUID?.() ?? 'view-' + Date.now().toString(36)
+    const next = upsertGraphView(savedViews, { id, name, state: currentViewState() })
+    const storage = graphViewStorage()
+    const stored = storage ? storeGraphViews(storage, scopeId, next) : false
+    if (stored) setSavedViews(next)
+    setViewNotice(t(stored ? 'graph.view.saved' : 'graph.view.unavailable', { name }))
+  }
+  const applySavedView = (view: SavedGraphView) => {
+    const state = view.state
+    restoringViewRef.current = state.rootId !== rootId || state.known !== known || state.valid !== valid
+    setRootId(state.rootId)
+    setDepth(state.depth)
+    setPending(state.pending)
+    setKnown(state.known)
+    setValid(state.valid)
+    setFilter(state.query)
+    setNodeType(state.nodeType)
+    setEdgeType(state.edgeType)
+    setOrigin(state.origin)
+    setNodeScope(state.nodeScope)
+    setLayerFilter(state.layer)
+    setDimension(state.dimension)
+    setLayoutMode(state.layoutMode)
+    rememberDimension(state.dimension)
+    setViewNotice(t('graph.view.applied', { name: view.name }))
   }
   const toggleFullscreen = () => {
     // Keep the React/CSS fullscreen state responsive even when Electron takes
@@ -1215,6 +1287,22 @@ export function ContextGraph({
         </div>
       </details>
       <div className={styles.graphSwitchRow}>
+        {!overview ? (
+          <div className={styles.graphViewSwitch} role="group" aria-label={t('graph.scope.label')} data-graph-scope={rootId ? 'local' : 'global'}>
+            <button type="button" aria-pressed={!rootId} onClick={() => setRootId('')}>
+              {t('graph.scope.global')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!!rootId}
+              disabled={!rootId && !chosenNode}
+              title={!rootId && !chosenNode ? t('graph.scope.localEmpty') : t('graph.scope.local')}
+              onClick={() => { if (chosenNode) setRootId(chosenNode.id) }}
+            >
+              {t('graph.scope.local')}
+            </button>
+          </div>
+        ) : null}
         {communityCapable ? (
           <div
             className={styles.graphViewSwitch}
@@ -1265,6 +1353,25 @@ export function ContextGraph({
           </button>
         </div>
       </div>
+      {!overview ? (
+        <details className={styles.graphSavedViews}>
+          <summary>{t('graph.view.summary', { count: savedViews.length })}</summary>
+          <div className={styles.graphSavedViewControls}>
+            <input aria-label={t('graph.view.name')} value={viewName} onChange={event => setViewName(event.currentTarget.value)} placeholder={t('graph.view.namePlaceholder')} />
+            <Button size="sm" variant="outline" disabled={!viewName.trim()} onClick={saveCurrentView}>{t('graph.view.save')}</Button>
+            {savedViews.length ? (
+              <select aria-label={t('graph.view.savedViews')} value="" onChange={event => {
+                const view = savedViews.find(item => item.id === event.currentTarget.value)
+                if (view) applySavedView(view)
+              }}>
+                <option value="">{t('graph.view.apply')}</option>
+                {savedViews.map(view => <option value={view.id} key={view.id}>{view.name}</option>)}
+              </select>
+            ) : null}
+          </div>
+          {viewNotice ? <div className={styles.meta} role="status" aria-live="polite">{viewNotice}</div> : null}
+        </details>
+      ) : null}
       {threeError ? (
         <div className={styles.notice} role="status">
           {t('graph.threeUnavailable', { error: threeError })}
@@ -1465,6 +1572,13 @@ const showCompactLabel = active || highlightedNode || pathNode || placement !== 
                             className={`${styles.node} ${styles.communityCluster} ${active ? styles.nodeSelected : ''} ${dimmed ? styles.nodeDimmed : ''}`}
                             transform={`translate(${point.x},${point.y})`}
                             onClick={() => { setViewMode('nodes'); setNodeScope(node.scopeId); setSelected(null) }}
+                            onKeyDown={event => {
+                              if (event.key !== 'Enter' && event.key !== ' ') return
+                              event.preventDefault()
+                              setViewMode('nodes')
+                              setNodeScope(node.scopeId)
+                              setSelected(null)
+                            }}
                             onMouseEnter={() => setHovered({ kind: 'node', id: node.id, ...hoverPercent(point), title: displayLabel(node.label), meta: t('graph.node.meta', { nodes: stats.nodes, internal: stats.internal, cross: stats.cross }) })}
                             onMouseLeave={() => setHovered(null)}
                           >
@@ -1512,6 +1626,7 @@ const showCompactLabel = active || highlightedNode || pathNode || placement !== 
                           <title>{displayLabel(node.label)}</title>
                           {compact2d ? (
                             <>
+                              <circle className={styles.nodeTouchTarget} r={22} aria-hidden="true" />
                               {isHub ? <circle className={styles.nodeHubGlow} r={compactRadius + 12} /> : null}
                               <circle className={styles.nodeRing} r={compactRadius} />
                               <circle className={styles.nodeCore} r={Math.max(3, compactRadius - 3)} />
@@ -1630,6 +1745,27 @@ const showCompactLabel = active || highlightedNode || pathNode || placement !== 
                         graph={state.data!}
                       />
                     )}{' '}
+                    {chosenNode ? (
+                      <GraphNodeLinks
+                        graph={state.data!}
+                        node={chosenNode}
+                        onSelectNode={id => {
+                          const linked = state.data?.nodes.find(item => item.id === id)
+                          if (!linked) return
+                          if (!graph?.nodes.some(item => item.id === id)) {
+                            setFilter('')
+                            setNodeType('all')
+                            setEdgeType('all')
+                            setOrigin('all')
+                            setNodeScope('all')
+                            setLayerFilter(null)
+                          }
+                          selectVisualNode(linked)
+                          focusNode(id)
+                        }}
+                        onSelectEdge={id => setSelected({ kind: 'edge', id })}
+                      />
+                    ) : null}
                     {chosenCommunity?.id.startsWith('community:scope:') ? (
                       <Button
                         variant="outline"
@@ -1857,6 +1993,45 @@ function CommunitySelection({
     </div>
   )
 }
+function GraphNodeLinks({
+  graph,
+  node,
+  onSelectNode,
+  onSelectEdge,
+}: {
+  graph: GraphData
+  node: ContextGraphNode
+  onSelectNode: (id: string) => void
+  onSelectEdge: (id: string) => void
+}) {
+  const links = useMemo(() => graphNodeLinks(graph, node.id), [graph, node.id])
+  const section = (kind: 'outgoing' | 'backlinks') => {
+    const items = links[kind]
+    const title = t(kind === 'outgoing' ? 'graph.links.outgoing' : 'graph.links.backlinks', { count: items.length })
+    return (
+      <section className={styles.graphLinkSection} data-graph-links={kind}>
+        <h3 className={styles.graphDrawerSectionLabel}>{title}</h3>
+        {items.length === 0 ? <p className={styles.meta}>{t('graph.links.empty')}</p> : (
+          <ul className={styles.graphLinkList}>
+            {items.map(({ edge, node: linked }) => (
+              <li key={kind + ':' + edge.id}>
+                <button type="button" data-locate-node={linked.id} onClick={() => onSelectNode(linked.id)}>
+                  <span>{displayLabel(linked.label)}</span>
+                  <small>{EDGE_LABEL[edge.type] ?? edge.type}</small>
+                </button>
+                <button type="button" data-edge-evidence={edge.id} aria-label={t('graph.links.evidence') + ': ' + displayLabel(linked.label)} onClick={() => onSelectEdge(edge.id)}>
+                  {t('graph.links.evidence')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )
+  }
+  return <div className={styles.graphLinks} data-link-root={node.id}>{section('outgoing')}{section('backlinks')}</div>
+}
+
 function MemoryNodeSelection({
   api,
   scopeId,
@@ -1872,7 +2047,14 @@ function MemoryNodeSelection({
       api,
       'graph-memory:' + memoryScope + ':' + memoryId,
       signal => api.memory(memoryScope, memoryId, signal),
+    ),
+    versions = useLoad(
+      api,
+      'graph-memory-versions:' + memoryScope + ':' + memoryId,
+      signal => api.versions(memoryScope, memoryId, signal),
     )
+  const [previewRevision, setPreviewRevision] = useState<number | null>(null)
+  useEffect(() => setPreviewRevision(null), [memoryScope, memoryId])
   if (state.phase === 'loading' && !state.data)
     return <div className={styles.loading}>{t('graph.loading.fullMemory')}</div>
   if (state.error && !state.data)
@@ -1886,34 +2068,53 @@ function MemoryNodeSelection({
     )
   const memory = state.data as ContextMemory | undefined
   if (!memory) return null
+  const preview = previewRevision === null
+    ? memory
+    : versions.data?.find(version => version.revision === previewRevision) ?? memory
   return (
     <div className={styles.stack}>
       <div className={styles.badges}>
-        <Tag tone={memory.layer === 'working' ? 'warning' : 'info'}>
-          {t('workbench.layerMemory', { layer: memoryLayerLabel[memory.layer] })}
+        <Tag tone={preview.layer === 'working' ? 'warning' : 'info'}>
+          {t('workbench.layerMemory', { layer: memoryLayerLabel[preview.layer] })}
         </Tag>
-        <Tag tone="neutral">{memoryKindLabel[memory.kind] ?? memory.kind}</Tag>
-        {memory.legacy ? <Tag tone="info">{t('graph.legacyCompat')}</Tag> : null}
+        <Tag tone="neutral">{memoryKindLabel[preview.kind] ?? preview.kind}</Tag>
+        <Tag tone="outline">v{preview.revision}</Tag>
+        {preview.legacy ? <Tag tone="info">{t('graph.legacyCompat')}</Tag> : null}
       </div>
-      <div className={styles.graphDrawerSectionLabel}>{t('graph.details.fullMemory')}</div>
-      <p className={styles.graphMemoryContent}>{memory.content}</p>
-      <div className={styles.graphDrawerSectionLabel}>{t('graph.details.sourceText')}</div>
-      <blockquote className={styles.source}>{memory.source.content}</blockquote>
-      <p className={styles.meta}>
-        {sourceLabel(memory)} · {memory.source.kind}
-      </p>
+      {versions.data?.length ? (
+        <select aria-label={t('workbench.preview.selectRevision')} value={preview.revision} onChange={event => setPreviewRevision(Number(event.currentTarget.value))}>
+          {versions.data.map(version => <option value={version.revision} key={version.revision}>v{version.revision} · {formatTime(version.recordedAt)}</option>)}
+        </select>
+      ) : null}
+      {versions.error ? <div className={styles.errorText} role="alert">{versions.error}<Button size="sm" onClick={versions.reload}>{t('common.retry')}</Button></div> : null}
+      <section data-memory-preview data-revision={preview.revision} aria-live="polite">
+        <div className={styles.graphDrawerSectionLabel}>{t('workbench.preview.original')}</div>
+        {preview.revision !== memory.revision ? <p className={styles.notice} role="status">{t('workbench.preview.historical', { revision: preview.revision })}</p> : null}
+        <pre className={styles.source + ' ' + styles.memoryOriginal}>{preview.content}</pre>
+      </section>
+      <section data-source-evidence>
+        <div className={styles.graphDrawerSectionLabel}>{t('workbench.preview.evidence')}</div>
+        <blockquote className={styles.source}>{preview.source.content}</blockquote>
+        <p className={styles.meta}>
+          {sourceLabel(preview)} · {preview.source.kind} · {preview.sourceId}
+        </p>
+      </section>
+      <details className={styles.metadataDisclosure}>
+        <summary>{t('workbench.preview.metadata')}</summary>
+        <pre className={styles.source}>{JSON.stringify(preview.metadata, null, 2)}</pre>
+      </details>
       <dl className={styles.graphDetailList}>
         <div>
           <dt>{t('memoryView.detail.recordedAt')}</dt>
-          <dd>{formatTime(memory.recordedAt)}</dd>
+          <dd>{formatTime(preview.recordedAt)}</dd>
         </div>
         <div>
           <dt>{t('graph.details.importance')}</dt>
-          <dd>{Math.round((memory.importance ?? 0.5) * 100)}%</dd>
+          <dd>{Math.round((preview.importance ?? 0.5) * 100)}%</dd>
         </div>
         <div>
           <dt>{t('memoryView.detail.scope')}</dt>
-          <dd>{formatScopeLabel(memory.scopeId, memory.scopeId)}</dd>
+          <dd>{formatScopeLabel(preview.scopeId, preview.scopeId)}</dd>
         </div>
         <div>
           <dt>{t('graph.details.nodeId')}</dt>

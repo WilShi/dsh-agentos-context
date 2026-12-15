@@ -94,6 +94,7 @@ function createLocalProvider(config:any,options:ProviderOptions={}){
   dimensions=out[0]?.length??dimensions;lastError=undefined;return out
  }
  return{
+  isLocal:true,
   getModelName:()=> 'local:'+model,getDimensions:()=>dimensions,
   isConfigured:async()=>{try{await loader();return true}catch{return false}},
   describe:async()=>({mode:'local',model,configured:await (async()=>{try{await loader();return true}catch{return false}})(),dimensions:dimensions??null,downloadAllowed:config.allowModelDownloads===true,lastError}),
@@ -105,24 +106,26 @@ function createLocalProvider(config:any,options:ProviderOptions={}){
 
 export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:ProviderOptions={}){
  let delegate:any,key='';const delegates=new Set<any>()
- const create=()=>{
-  const mode=['auto','local','openai','gateway','off'].includes(config.embeddingProvider)?config.embeddingProvider:'auto'
+ const create=(snapshot:any)=>{
+  const mode=['auto','local','openai','gateway','off'].includes(snapshot.embeddingProvider)?snapshot.embeddingProvider:'auto'
   if(mode==='off')return unavailable('off','EMBEDDING_DISABLED','语义嵌入已关闭；BM25 与图检索仍可用。')
-  if(mode==='local'||(mode==='auto'&&!config.embeddingBaseUrl))return createLocalProvider(config,options)
-  if(mode==='openai')return createOpenAiProvider(ctx,config,options)
-  if(mode==='gateway'||mode==='auto')return createGatewayEmbeddingProvider(ctx,config,{fetcher:options.fetcher})
+  if(mode==='local'||(mode==='auto'&&!snapshot.embeddingBaseUrl))return createLocalProvider(snapshot,options)
+  if(mode==='openai')return createOpenAiProvider(ctx,snapshot,options)
+  if(mode==='gateway'||mode==='auto')return createGatewayEmbeddingProvider(ctx,snapshot,{fetcher:options.fetcher})
   return unavailable(mode,'EMBEDDING_DISABLED','未知嵌入提供器。')
  }
  const current=()=>{
   const signature=JSON.stringify([config.embeddingProvider,config.embeddingBaseUrl,config.embeddingModel,config.localEmbeddingModel,config.localEmbeddingCacheDir,config.localEmbeddingDtype,config.allowRemoteModels,config.allowModelDownloads,config.apiKeyEnv,config.embeddingBatchSize,config.embeddingTimeoutMs])
-  if(signature!==key){delegate=create();delegates.add(delegate);key=signature}
+  if(signature!==key){delegate=create({...config});delegates.add(delegate);key=signature}
   return delegate
  }
  return{
+  get isLocal(){return current().isLocal===true},
   getModelName:()=>current().getModelName(),
   getDimensions:()=>current().getDimensions(),
   isConfigured:async()=>current().isConfigured(),
   describe:async()=>current().describe(),
+  pin:()=>current(),
   embedQuery:async(text:string)=>current().embedQuery(text),
   embedDocuments:async(texts:string[])=>current().embedDocuments(texts),
   dispose:async()=>{for(const item of delegates)await item.dispose?.();delegates.clear()},

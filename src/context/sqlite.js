@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { ContextError, fail, safeError } from './errors.js';
+import { loadSqliteDriver } from './sqlite-driver.js';
 
 const require = createRequire(import.meta.url);
 const APPLICATION_ID = 1095713624;
@@ -159,18 +160,9 @@ export function openSqlite(dbPath) {
   let db;
   let driver;
   try {
-    let DatabaseSync;
-    try { ({ DatabaseSync } = require('node:sqlite')); }
-    catch (error) { if (!['ERR_UNKNOWN_BUILTIN_MODULE', 'MODULE_NOT_FOUND'].includes(error.code)) throw error; }
-    if (DatabaseSync) {
-      db = new DatabaseSync(dbPath, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false, allowExtension: false });
-      driver = 'node:sqlite';
-    } else {
-      // A compatible preinstalled fallback only; no installers or native rebuilds.
-      const BetterSqlite = require('better-sqlite3');
-      db = new BetterSqlite(dbPath);
-      driver = 'better-sqlite3';
-    }
+    const loaded = loadSqliteDriver();
+    driver = loaded.driver;
+    db = new loaded.DatabaseSync(dbPath, { enableForeignKeyConstraints: true, enableDoubleQuotedStringLiterals: false, allowExtension: false });
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA trusted_schema=OFF; PRAGMA recursive_triggers=ON;');
     db.exec('BEGIN IMMEDIATE');
     try {

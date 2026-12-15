@@ -27,6 +27,7 @@ if (archives.includes(expected)) {
   catch { fail('archive-unreadable'); }
 }
 const entries = new Map();
+const modes = new Map();
 for (let offset = 0; offset + 512 <= bytes.length;) {
   const header = bytes.subarray(offset, offset + 512);
   if (header.every(value => value === 0)) break;
@@ -34,6 +35,7 @@ for (let offset = 0; offset + 512 <= bytes.length;) {
   const size = parseInt(header.subarray(124, 136).toString('ascii').replace(/\0.*$/u, '').trim() || '0', 8);
   const start = offset + 512;
   entries.set(name, bytes.subarray(start, start + size));
+  modes.set(name, parseInt(header.subarray(100, 108).toString('ascii').replace(/\0.*$/u, '').trim() || '0', 8));
   offset = start + Math.ceil(size / 512) * 512;
 }
 const textOf = (name) => entries.get(name)?.toString('utf8') ?? '';
@@ -54,11 +56,17 @@ if (archived.name !== pkg.name || archived.version !== pkg.version) fail('identi
 if (archived.license !== 'MIT') fail('package-license');
 if (archived.dsh?.bundle?.patch !== './cordis.patch.yml') fail('bundle-patch');
 if (archived.dsh?.client?.platform !== 'web') fail('client-platform');
+for (const binTarget of Object.values(archived.bin ?? {})) {
+  const name = 'package/' + String(binTarget).replace(/^\.\//u, '')
+  if (!entries.has(name)) { fail('missing-bin:' + name); continue }
+  if (((modes.get(name) ?? 0) & 0o111) === 0) fail('bin-not-executable:' + name)
+  if (!textOf(name).startsWith('#!/usr/bin/env node\n')) fail('bin-shebang:' + name)
+}
 for (const [name, range] of Object.entries(archived.peerDependencies ?? {})) {
   if (String(range).startsWith('workspace:')) fail('workspace-peer:' + name);
 }
 if (archived.peerDependencies?.['@deepseek-ai/cordis'] !== '^4.0.5') fail('cordis-peer-range');
-if (archived.peerDependencies?.['@deepseek-ai/dsh-tools'] !== '^0.2.1-rc.5') fail('dsh-tools-peer-range');
+if (archived.peerDependencies?.['@deepseek-ai/dsh-tools'] !== '>=0.2.1-rc.5 <0.4.0-0') fail('dsh-tools-peer-range');
 for (const name of ['@melandlabs/opencontext']) {
   if (archived.peerDependencies?.[name] === undefined) fail('missing-optional-peer:' + name);
   if (archived.peerDependenciesMeta?.[name]?.optional !== true) fail('optional-peer-not-marked:' + name);

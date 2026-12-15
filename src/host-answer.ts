@@ -2,6 +2,7 @@ import { BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { DistillError } from './gateway-distill.ts'
 import { parseModelAnswer } from './context/answer-quality.js'
 import { planQuery } from './context/query-planner.js'
+import { routeEventFields } from './context/rpc-authorization-adapter.ts'
 
 interface HostLlm {
   listProviders(): { id: string; name: string }[]
@@ -38,11 +39,12 @@ export function createHostAnswerer(ctx: HostAnswerContext, config: HostAnswerCon
     if (!model?.id) throw new DistillError('DISTILL_UNAVAILABLE', '宿主没有可用的文本模型')
     return model.id
   }
-  async function answer({ query, evidence = [] }: { query: string; evidence?: Array<Record<string, unknown>> }) {
+  async function answer({ query, evidence = [], routeEventId }: { query: string; evidence?: Array<Record<string, unknown>>; routeEventId?: string }) {
     const model = await resolveChatModel()
     const llm = requireLlm()
     const assembler = new BlockAssembler()
     const options = {
+      ...routeEventFields(routeEventId),
       provider: provider(), model, system: planQuery(query, { now: Date.now() }).labels.includes('open-inferential') ? INFERENTIAL_SYSTEM_PROMPT : planQuery(query, { now: Date.now() }).multiHop ? MULTI_HOP_SYSTEM_PROMPT : SYSTEM_PROMPT,
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ query, evidence }) }] }],
       maxTokens: config.answerMaxTokens ?? 800,
@@ -63,11 +65,12 @@ export function createHostAnswerer(ctx: HostAnswerContext, config: HostAnswerCon
       throw new DistillError('ANSWER_FORMAT_INVALID', error instanceof Error ? error.message : '模型答案格式错误')
     }
   }
-  async function judge({ question, expectedAnswer, answer: candidateAnswer, evidence = [], citations = [] }: { question: string; expectedAnswer: string; answer: string; evidence?: Array<Record<string, unknown>>; citations?: Array<Record<string, unknown>> }) {
+  async function judge({ question, expectedAnswer, answer: candidateAnswer, evidence = [], citations = [], routeEventId }: { question: string; expectedAnswer: string; answer: string; evidence?: Array<Record<string, unknown>>; citations?: Array<Record<string, unknown>>; routeEventId?: string }) {
     const model = await resolveChatModel()
     const llm = requireLlm()
     const assembler = new BlockAssembler()
     const options = {
+      ...routeEventFields(routeEventId),
       provider: provider(), model, system: JUDGE_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify({ question, expectedAnswer, answer: candidateAnswer, citations, evidence }) }] }],
       maxTokens: Math.min(600, config.answerMaxTokens ?? 800),

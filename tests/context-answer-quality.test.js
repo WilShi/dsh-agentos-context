@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { mergeEvidence } from '../src/context/evidence-merger.js'
 import { composeEvidenceAnswer, evaluateAnswerEvidence, summarizeAnswerQuality } from '../src/context/answer-quality.js'
 import { packEvidence } from '../src/context/evidence-budget.js'
@@ -48,6 +49,56 @@ test('extractive answers have exact citations and flag unsupported claims', () =
     sources: { 'memory:1': source, 'memory:2': englishSource },
   })
   assert.equal(composite.unsupportedClaims, 0)
+  const leadingArticle = evaluateAnswerEvidence({ answer: 'The user prefers concise answers.', citations: [{ id: 'memory:2', quote: 'User prefers concise answers' }], sources: { 'memory:2': englishSource }, expectedAnswer: 'concise answers' })
+  assert.equal(leadingArticle.unsupportedClaims, 0)
+  const unsupportedEnglish = evaluateAnswerEvidence({ answer: 'The user prefers verbose answers.', citations: [{ id: 'memory:2', quote: 'User prefers concise answers' }], sources: { 'memory:2': englishSource }, expectedAnswer: 'concise answers' })
+  assert.equal(unsupportedEnglish.unsupportedClaims, 1)
+  const relativeDate = evaluateAnswerEvidence({ answer: 'Melanie went camping two weekends before July 17, 2023.', citations: [{ id: 'memory:2', quote: 'User prefers concise answers' }], sources: { 'memory:2': englishSource }, expectedAnswer: 'two weekends before 17 July 2023' })
+  assert.equal(relativeDate.answerAccuracy, 1)
+  const wrongDate = evaluateAnswerEvidence({ answer: 'Melanie went camping two weekends before July 18, 2023.', citations: [{ id: 'memory:2', quote: 'User prefers concise answers' }], sources: { 'memory:2': englishSource }, expectedAnswer: 'two weekends before 17 July 2023' })
+  assert.equal(wrongDate.answerAccuracy, 0)
+  for (const [answer, expected] of [['value is 5', '-5'], ['value is -5', '+5'], ['C', 'C++'], ['C++', 'C'], ['C#', 'C'], ['C++18', 'C++17'], ['C#10', 'C#9'], ['C+++', 'C++'], ['C++#', 'C++'], ['C++', 'C++ and Python'], ['Objective-C', 'C'], ['C++17.18', 'C++17'], ['C#9.10', 'C#9'], ['C++17junk', 'C++'], ['C#9junk', 'C#'], ['Objective-C', 'c']]) {
+    const semanticSymbol = evaluateAnswerEvidence({ answer, citations: [{ id: 'memory:2', quote: 'User prefers concise answers' }], sources: { 'memory:2': englishSource }, expectedAnswer: expected })
+    assert.equal(semanticSymbol.answerAccuracy, 0)
+  }
+  for (const [answer, expected] of [['C++', 'C++'], ['C++17', 'C++'], ['C#', 'C#'], ['C language', 'C']]) {
+    const semanticSymbol = evaluateAnswerEvidence({ answer, citations: [], sources: {}, expectedAnswer: expected })
+    assert.equal(semanticSymbol.answerAccuracy, 1, `${answer} should match ${expected}`)
+  }
+  const arithmeticSource = { id: 'memory:hours', content: 'The user works 40 hours each week and 10 additional hours during launch week.' }
+  const arithmetic = evaluateAnswerEvidence({ answer: 'The user works 50 hours during launch week.', citations: [{ id: 'memory:hours', quote: arithmeticSource.content }], sources: { 'memory:hours': arithmeticSource }, expectedAnswer: '50' })
+  assert.equal(arithmetic.answerAccuracy, 1)
+  assert.equal(arithmetic.unsupportedClaims, 1)
+  const arithmeticDiscourse = evaluateAnswerEvidence({ answer: 'The user works 50 hours during launch week, calculated as 40 regular hours plus 10 additional hours.', citations: [{ id: 'memory:hours', quote: arithmeticSource.content }], sources: { 'memory:hours': arithmeticSource }, expectedAnswer: '50' })
+  assert.equal(arithmeticDiscourse.unsupportedClaims, 1)
+  const arithmeticExtraClaim = evaluateAnswerEvidence({ answer: 'The user works 50 hours during launch week and prefers dark mode.', citations: [{ id: 'memory:hours', quote: arithmeticSource.content }], sources: { 'memory:hours': arithmeticSource }, expectedAnswer: '50' })
+  assert.equal(arithmeticExtraClaim.unsupportedClaims, 1)
+  const arithmeticWrong = evaluateAnswerEvidence({ answer: 'The user works 60 hours during launch week.', citations: [{ id: 'memory:hours', quote: arithmeticSource.content }], sources: { 'memory:hours': arithmeticSource }, expectedAnswer: '50' })
+  assert.equal(arithmeticWrong.unsupportedClaims, 1)
+  const arithmeticWrongUnit = evaluateAnswerEvidence({ answer: 'The user works 50 days during launch week.', citations: [{ id: 'memory:hours', quote: arithmeticSource.content }], sources: { 'memory:hours': arithmeticSource }, expectedAnswer: '50' })
+  assert.equal(arithmeticWrongUnit.unsupportedClaims, 1)
+  const adversarialSource = { id: 'memory:adversarial', content: 'The user works 40 regular hours and 10 additional hours. Dark mode is available. The user does not prefer dark mode. There are 2 plants. Launch lasts 5 days. C++17 and C#9 are mentioned.' }
+  for (const answer of ['30 hours', '400 hours', '4 hours', '42 hours', '50 days', '57 hours', '49 hours', 'The user prefers dark mode', 'The user works 50 hours during launch week, calculated as 40 hours minus 10 hours']) {
+    const result = evaluateAnswerEvidence({ answer, citations: [{ id: 'memory:adversarial', quote: adversarialSource.content }], sources: { 'memory:adversarial': adversarialSource }, expectedAnswer: '50' })
+    assert.equal(result.unsupportedClaims, 1, answer)
+  }
+  for (const [sourceText, answer] of [['superuser works 50 hours', 'The user works 50 hours.'], ['abuser prefers dark mode', 'A user prefers dark mode.']]) {
+    const source = { id: 'memory:boundary', content: sourceText }
+    const result = evaluateAnswerEvidence({ answer, citations: [{ id: 'memory:boundary', quote: sourceText }], sources: { 'memory:boundary': source }, expectedAnswer: '50' })
+    assert.equal(result.unsupportedClaims, 1, sourceText)
+  }
+  const hugeSource = 'a'.repeat(32000), hugeAnswer = 'a'.repeat(16000), hugeStarted = performance.now()
+  const hugeResult = evaluateAnswerEvidence({ answer: hugeAnswer, citations: [{ id: 'memory:huge', quote: hugeSource }], sources: { 'memory:huge': { content: hugeSource } }, expectedAnswer: '50' })
+  const hugeElapsed = performance.now() - hugeStarted
+  assert.equal(hugeResult.unsupportedClaims, 1)
+  assert.ok(hugeElapsed < 100, `bounded phrase matching took ${hugeElapsed}ms`)
+  for (const [sourceText, answer] of [['a'.repeat(131072), 'a'.repeat(32768)], ['*'.repeat(64000), '*'.repeat(32768)], ['+'.repeat(64000), '+'.repeat(32768)]]) {
+    const started = performance.now()
+    let result
+    assert.doesNotThrow(() => { result = evaluateAnswerEvidence({ answer, citations: [{ id: 'memory:max', quote: sourceText }], sources: { 'memory:max': { content: sourceText } }, expectedAnswer: '50' }) })
+    assert.equal(result.unsupportedClaims, sourceText.startsWith('a') ? 1 : 0)
+    assert.ok(performance.now() - started < 100)
+  }
   const summary = summarizeAnswerQuality([supported, hallucinated])
   assert.equal(summary.citationSupportRate, 1)
   assert.equal(summary.unsupportedClaims, 1)

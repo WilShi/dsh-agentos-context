@@ -1,6 +1,8 @@
 /** Bounded, local-only document-to-text extraction for knowledge uploads. */
 import { Buffer } from 'node:buffer'
+import { Worker } from 'node:worker_threads'
 import { importWithNativeReadableStream, restoreNativeReadableStream } from './web-runtime-compat.js'
+import { assertSafeArchive } from './document-sandbox.ts'
 
 export const MAX_TEXT_DOCUMENT_BYTES = 4 * 1024 * 1024
 export const MAX_BINARY_DOCUMENT_BYTES = 25 * 1024 * 1024
@@ -21,107 +23,59 @@ const OFFICE_FORMATS = new Map([
 
 export const SUPPORTED_BINARY_DOCUMENT_EXTENSIONS = Object.freeze([...OFFICE_FORMATS.keys()])
 
-let officeParserPromise
-
-/**
- * `officeparser` is an OPTIONAL peer: this build does not depend on it, so a
- * slim install stays small (no tesseract / onnxruntime / sharp / pdfjs).
- * Text uploads never touch it; only binary documents need it.
- */
-const OFFICE_PARSER_MISSING_MESSAGE = '未安装 officeparser，二进制文档解析不可用；纯文本（≤ 4 MB）仍可上传。安装：pnpm add officeparser'
-
-function isMissingOfficeParser(error) {
-  return error?.code === 'ERR_MODULE_NOT_FOUND'
-    || error?.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
-    || error?.code === 'MODULE_NOT_FOUND'
+let officeParserTail = Promise.resolve()
+function withOfficeParserLock(work) {
+  const run = officeParserTail.then(work, work)
+  officeParserTail = run.catch(() => {})
+  return run
 }
 
-function parserUnavailableError(cause) {
-  return Object.assign(fail('DOCUMENT_PARSER_UNAVAILABLE', OFFICE_PARSER_MISSING_MESSAGE), { cause })
+import { officeParser, restoreOfficeParserEnvironment } from './document-parser-core.mjs'
+export { officeParser, restoreOfficeParserEnvironment }
+
+function workerFileUrl(name) {
+  const url = new URL('./' + name, import.meta.url)
+  if (process.versions.electron && url.href.includes('.asar/')) return new URL(url.href.replace('.asar/', '.asar.unpacked/'))
+  return url
 }
 
-let domShimRestore = null
-function ensureOfficeParserEnvironment() {
-  if (domShimRestore !== null) return
-  const addedShims = []
-  // PDF.js evaluates DOMMatrix during module initialization. The Electron host
-  // runs without DOM globals, so provide only the affine operations needed for
-  // text extraction. Never replace a native implementation when one exists,
-  // and always remove the shim again after parsing (HOST-REVIEW L5).
-  if (typeof globalThis.DOMMatrix === 'undefined') {
-    globalThis.DOMMatrix = class DOMMatrix {
-      constructor(init) {
-        if (Array.isArray(init) && init.length >= 6) [this.a, this.b, this.c, this.d, this.e, this.f] = init
-        else if (init && typeof init === 'object') ({ a: this.a, b: this.b, c: this.c, d: this.d, e: this.e, f: this.f } = init)
-        else { this.a = this.d = 1; this.b = this.c = this.e = this.f = 0 }
-      }
-      get m11() { return this.a }
-      get m12() { return this.b }
-      get m21() { return this.c }
-      get m22() { return this.d }
-      get m41() { return this.e }
-      get m42() { return this.f }
-      multiply(other) {
-        return new globalThis.DOMMatrix([
-          this.a * other.a + this.c * other.b,
-          this.b * other.a + this.d * other.b,
-          this.a * other.c + this.c * other.d,
-          this.b * other.c + this.d * other.d,
-          this.a * other.e + this.c * other.f + this.e,
-          this.b * other.e + this.d * other.f + this.f,
-        ])
-      }
-      inverse() {
-        const determinant = this.a * this.d - this.b * this.c
-        if (determinant === 0) return new globalThis.DOMMatrix()
-        return new globalThis.DOMMatrix([
-          this.d / determinant, -this.b / determinant,
-          -this.c / determinant, this.a / determinant,
-          (this.c * this.f - this.d * this.e) / determinant,
-          (this.b * this.e - this.a * this.f) / determinant,
-        ])
-      }
-      transformPoint(point) {
-        const x = point?.x ?? 0, y = point?.y ?? 0
-        return { x: x * this.a + y * this.c + this.e, y: x * this.b + y * this.d + this.f }
-      }
-    }
-    addedShims.push('DOMMatrix')
-  }
-  if (typeof globalThis.ImageData === 'undefined') {
-    globalThis.ImageData = class ImageData {
-      constructor(data, width, height) { this.data = data; this.width = width; this.height = height }
-    }
-    addedShims.push('ImageData')
-  }
-  domShimRestore = () => {
-    for (const key of addedShims) delete globalThis[key]
-    domShimRestore = null
-  }
+export function isolatedWorkerEnv() {
+  return { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '', NODE_NO_WARNINGS: '1', ELECTRON_RUN_AS_NODE: '' }
 }
-/** Remove the parser-only globals again (safe no-op when nothing was installed). */
-export function restoreOfficeParserEnvironment() { if (domShimRestore !== null) domShimRestore() }
 
-async function officeParser() {
-  ensureOfficeParserEnvironment()
-  // The slim entry keeps OCR/Tesseract and remote CDN loaders out of the
-  // shipped host bundle. Knowledge uploads intentionally parse local text
-  // only, so this is both the least-privileged and install-safe variant.
-  //
-  // The module is optional at install time: a missing package must surface as
-  // an actionable "text still works" error, never as a raw module-not-found
-  // that turns the whole upload into a 500.
-  officeParserPromise ??= importWithNativeReadableStream(() => import('officeparser/slim'))
-    .then((module) => module.OfficeParser)
-    .catch((error) => {
-      // Never cache a failed load: the operator can install the optional peer
-      // and retry the upload without restarting the host.
-      officeParserPromise = undefined
-      throw isMissingOfficeParser(error) ? parserUnavailableError(error) : error
+function parseBinaryDocumentInWorker(bytes, format, signal) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(workerFileUrl('document-parser-worker.mjs'), {
+      workerData: { bytes: Buffer.from(bytes), fileType: format.fileType, timeoutMs: DOCUMENT_PARSE_TIMEOUT_MS, parserModuleUrl: new URL('./document-parser-core.mjs', import.meta.url).href },
+      type: 'module',
+      resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 },
+      execArgv: ['--no-addons', '--experimental-loader', workerFileUrl('document-parser-worker-loader.mjs').href, '--import', workerFileUrl('document-parser-worker-bootstrap.mjs').href],
+      env: isolatedWorkerEnv(),
     })
-  const Parser = await officeParserPromise
-  restoreNativeReadableStream()
-  return Parser
+    let settled = false
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      void worker.terminate().catch(() => {})
+      if (error) reject(error); else resolve(value)
+    }
+    const onAbort = () => finish(fail('ABORTED', '操作已取消或解析超时'))
+    const timer = setTimeout(() => finish(fail('ABORTED', '操作已取消或解析超时')), DOCUMENT_PARSE_TIMEOUT_MS)
+    timer.unref()
+    signal.addEventListener('abort', onAbort, { once: true })
+    worker.once('message', message => {
+      if (!message?.ok && process.env.AGENTOS_DESKTOP_SMOKE === '1') console.error('[worker-message] ' + JSON.stringify(message))
+      if (message?.ok) finish(null, { content: normalizeExtractedText(message.content), mimeType: format.mimeType, sourceBytes: bytes.length, sourceFormat: format.fileType, warningCodes: Array.isArray(message.warningCodes) ? message.warningCodes.slice(0, 50) : [] })
+      else finish(fail(message?.code ?? 'DOCUMENT_PARSE_FAILED', '文档无法解析'))
+    })
+    worker.once('error', error => {
+      if (process.env.AGENTOS_DESKTOP_SMOKE === '1') console.error('[worker-error] ' + String(error?.stack ?? error?.message ?? error).slice(0, 1000))
+      finish(fail(error?.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'LIMIT_EXCEEDED' : error?.code === 'ABORTED' ? 'ABORTED' : 'DOCUMENT_PARSE_FAILED', '文档无法解析'))
+    })
+    worker.once('exit', code => finish(fail('DOCUMENT_PARSE_FAILED', '文档解析 Worker 未返回结果，退出码 ' + code)))
+  })
 }
 
 function fail(code, message) {
@@ -189,50 +143,23 @@ export async function prepareKnowledgeDocument(input, options = {}) {
   const signal = combinedSignal(options.signal)
   throwIfAborted(signal)
 
+  return withOfficeParserLock(async () => {
   try {
-    const Parser = await officeParser()
-    const ast = await Parser.parseOffice(bytes, {
-      fileType: format.fileType,
-      abortSignal: signal,
-      extractAttachments: false,
-      ocr: false,
-      includeRawContent: false,
-      ignorePageGeometry: true,
-      ignoreSlideMasters: true,
-      decompressionLimits: {
-        maxUncompressedBytes: 64 * 1024 * 1024,
-        maxZipEntries: 5_000,
-        maxTableCells: 200_000,
-      },
-    })
-    throwIfAborted(signal)
-    const rendered = await ast.to('text', {
-      abortSignal: signal,
-      includeFormatting: false,
-      includeImages: 'none',
-      includeCharts: true,
-    })
-    throwIfAborted(signal)
-    const warningCodes = [...new Set([...(ast.warnings ?? []), ...(rendered.messages ?? [])]
-      .map((warning) => typeof warning?.code === 'string' ? warning.code : '')
-      .filter(Boolean))].slice(0, 50)
+    if (['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'odg', 'epub'].includes(extension)) assertSafeArchive(bytes)
+    const rendered = await parseBinaryDocumentInWorker(bytes, format, signal)
     restoreNativeReadableStream()
-    return {
-      content: normalizeExtractedText(rendered.value),
-      mimeType: format.mimeType,
-      sourceBytes: bytes.length,
-      sourceFormat: format.fileType,
-      warningCodes,
-    }
+    return rendered
   } catch (error) {
     restoreNativeReadableStream()
     if (signal.aborted || error?.name === 'AbortError' || error?.code === 'ABORTED') throw fail('ABORTED', '操作已取消或解析超时')
     // The optional parser being absent is its own actionable outcome, not a
     // corrupt-document failure; keep the message that tells the user what to do.
     if (error?.code === 'DOCUMENT_PARSER_UNAVAILABLE') throw error
-    if (error?.code === 'LIMIT_EXCEEDED' || error?.code === 'DOCUMENT_PARSE_FAILED') throw error
+    if (error?.code === 'ARCHIVE_STRUCTURE_INVALID') throw fail('DOCUMENT_PARSE_FAILED', '文档无法解析，可能已损坏、加密或格式与扩展名不一致')
+    if (error?.code === 'LIMIT_EXCEEDED' || error?.code === 'DOCUMENT_PARSE_FAILED' || error?.code?.startsWith('ARCHIVE_')) throw error
     throw fail('DOCUMENT_PARSE_FAILED', '文档无法解析，可能已损坏、加密或格式与扩展名不一致')
   } finally {
     restoreOfficeParserEnvironment()
   }
+  })
 }

@@ -24,6 +24,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { getOpenContextPath } from "@melandlabs/env-config";
 import { createRequire } from "node:module";
+import { patchElectronSqliteDatabase } from "./context/sqlite-driver.js";
 // Native modules stay lazy: importing this module must never fail because a
 // prebuilt binary is missing or ABI-mismatched. Only an actual knowledge
 // operation pays for them (HOST-REVIEW H3).
@@ -45,7 +46,7 @@ export function createKnowledgeDatabase(dbPath, options = {}) {
     if (options.forceBuiltin !== true) {
         try {
             const Database = loadBetterSqlite3();
-            return new Database(dbPath);
+            return patchElectronSqliteDatabase(new Database(dbPath));
         }
         catch {
             // ABI mismatch or missing native driver: use Node's built-in SQLite.
@@ -87,6 +88,9 @@ export function loadSqliteVec() {
     return sqliteVecModule;
 }
 import { cleanMetadata } from "./context/service.js";
+import { CLOUD_GRANT_CAPABILITY, PINNED_PROVIDER_CAPABILITY } from './context/cloud-grant-capability.ts'
+import { createLocalWriter as createWriter } from "./context/local-writer.js";
+import { assertSqliteLocation } from "./context/storage-policy.ts";
 const KNOWLEDGE_DB_NAME = "dsh-knowledge.db";
 const DEFAULT_VEC_DIMENSION = 384; // Xenova/all-MiniLM-L6-v2
 const KNOWLEDGE_APPLICATION_ID = 0x414f434b;
@@ -118,6 +122,15 @@ export function loadSqliteVecExtension(db, vec = loadSqliteVec()) {
         }
     }
 }
+function deleteVectorRowsForDocument(db, documentId, tableNames) {
+    const chunkIds = db.prepare("SELECT id FROM chunks WHERE documentId=?").all(documentId).map(row => row.id);
+    if (!chunkIds.length) return;
+    for (const table of tableNames) {
+        const remove = db.prepare(`DELETE FROM ${table} WHERE chunk_id=?`);
+        for (const chunkId of chunkIds) remove.run(chunkId);
+    }
+}
+
 export class LibKnowledgeStore {
     dbPath;
     db = null;
@@ -131,27 +144,133 @@ export class LibKnowledgeStore {
     constructor(options) {
         this.dbPath = options?.dbPath ?? getOpenContextPath(KNOWLEDGE_DB_NAME);
         this.forceBuiltin = options?.forceBuiltin === true;
+        this.localWriter = options?.localWriter ?? null;
+        this.coordinator = options?.coordinator ?? null;
+        this.ownsLocalWriter = false;
+        this.writerId = options?.writerId;
+        this.incarnationId = options?.incarnationId;
+        this.leaseMs = options?.leaseMs;
         if (options && "provider" in options) {
             this.provider = options.provider ?? null;
             this.autoProviderDisabled = options.provider === null;
         }
     }
+    createLocalWriter() {
+        const db = this.db;
+        const database = {
+            exec: sql => db.exec(sql),
+            get: (sql, ...params) => db.prepare(sql).get(...params),
+            all: (sql, ...params) => db.prepare(sql).all(...params),
+            run: (sql, ...params) => db.prepare(sql).run(...params),
+            transaction: fn => db.transaction(fn)(),
+        };
+        const commands = {
+            'knowledge.upload': ({ payload }) => this.commitUpload(payload),
+            'knowledge.delete': ({ payload }) => this.commitDelete(payload),
+            'knowledge.deleteVectors': ({ payload }) => this.commitDeleteVectors(payload),
+            'knowledge.reindex.lexical': ({ payload }) => this.commitLexicalReindex(payload),
+            'knowledge.reindex.vectors': ({ payload }) => this.commitVectorReindex(payload),
+            'maintenance.knowledge.lexical': {
+                prepare: async ({ payload }) => this.ensureLexicalIndex(payload.scopeId, payload.userId),
+                commit: ({ prepared }) => prepared,
+            },
+            'maintenance.knowledge.vectors': {
+                prepare: ({ payload }) => this.ensureScopeVectors(payload.provider, payload.dim, payload.scopeId, payload.userId),
+                commit: ({ prepared }) => this.commitScopeVectors(prepared),
+            },
+        };
+        this.localWriter = createWriter({ database, commands, role: 'knowledge', writerId: this.writerId, incarnationId: this.incarnationId, leaseMs: this.leaseMs, coordinator: this.coordinator });
+        this.ownsLocalWriter = true;
+    }
+    command(type, payload, readPath = false) {
+        const status = this.localWriter?.status?.();
+        return {
+            type, scopeId: payload.scopeId, payload,
+            lease: {
+                writerId: this.localWriter?.writerId ?? this.writerId ?? 'writer:' + String(payload.scopeId ?? 'knowledge').split(':').at(-1),
+                incarnationId: this.localWriter?.incarnationId ?? this.incarnationId ?? 'incarnation:legacy-adapter',
+                epoch: this.localWriter?.epoch ?? status?.epoch ?? 0,
+                leaseUntil: status?.lease?.leaseUntil ?? 0,
+            },
+            effect: {
+                write: true, readPath, roles: ['knowledge'],
+                manifest: {
+                    schema_version: 'effect/v1', tool: 'knowledge.search', type,
+                    target: 'knowledge', operation: type, readPath, lease_required: true,
+                    derived: true, writes: type.includes('lexical') ? ['knowledge_terms', 'chunks'] : ['knowledge_vec_*', 'documents'],
+                },
+            },
+        };
+    }
+    dispatch(type, payload, readPath = false) {
+        const command = this.command(type, payload, readPath);
+        if (!this.localWriter) {
+            if (type === 'maintenance.knowledge.lexical') return this.ensureLexicalIndex(payload.scopeId, payload.userId);
+            if (type === 'maintenance.knowledge.vectors') return Promise.resolve(this.ensureScopeVectors(payload.provider, payload.dim, payload.scopeId, payload.userId)).then(prepared => this.commitScopeVectors(prepared));
+            throw Object.assign(new Error('knowledge command is not registered'), { code: 'COMMAND_NOT_REGISTERED' });
+        }
+        if (type === 'maintenance.knowledge.vectors' || (type === 'maintenance.knowledge.lexical' && typeof this.localWriter?.executeAsync === 'function')) return this.dispatchAsync(type, payload, readPath);
+        if (typeof this.localWriter?.enqueueSync === 'function') return this.localWriter.enqueueSync(command);
+        if (typeof this.localWriter?.dispatch === 'function') return this.localWriter.dispatch(command);
+        if (typeof this.localWriter?.enqueue === 'function') return this.localWriter.enqueue(command);
+        // Compatibility for the P0 injected writer seam. The callback is a
+        // closed switch, not a caller-supplied mutation or SQL entry point.
+        return this.localWriter.execute(command, () => {
+            if (type === 'knowledge.upload') return this.commitUpload(payload);
+            if (type === 'knowledge.delete') return this.commitDelete(payload);
+            if (type === 'knowledge.deleteVectors') return this.commitDeleteVectors(payload);
+            if (type === 'knowledge.reindex.lexical') return this.commitLexicalReindex(payload);
+            if (type === 'knowledge.reindex.vectors') return this.commitVectorReindex(payload);
+            if (type === 'maintenance.knowledge.lexical') return this.ensureLexicalIndex(payload.scopeId, payload.userId);
+            throw Object.assign(new Error('knowledge command is not registered'), { code: 'COMMAND_NOT_REGISTERED' });
+        });
+    }
+    dispatchAsync(type, payload, readPath = false) {
+        const command = this.command(type, payload, readPath);
+        if (typeof this.localWriter?.executeAsync === 'function') return this.localWriter.executeAsync(command);
+        if (typeof this.localWriter?.dispatch === 'function') return this.localWriter.dispatch(command);
+        return this.localWriter.execute(command, async () => {
+            if (type === 'maintenance.knowledge.vectors') {
+                const prepared = await this.ensureScopeVectors(payload.provider, payload.dim, payload.scopeId, payload.userId);
+                return this.commitScopeVectors(prepared);
+            }
+            if (type === 'maintenance.knowledge.lexical') return this.ensureLexicalIndex(payload.scopeId, payload.userId);
+            throw Object.assign(new Error('knowledge command is not registered'), { code: 'COMMAND_NOT_REGISTERED' });
+        });
+    }
     async uploadDocument(input) {
         this.ensureDb();
         const db = this.db;
-        if (!db) {
-            throw new KnowledgeUnavailableError("knowledge storage is unavailable");
-        }
+        if (!db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
         const metadata = cleanMetadata(input.metadata ?? {});
-        const documentId = makeDocumentId(input.content, input.filename, input.scopeId, input.userId);
+        let documentId = makeDocumentId(input.content, input.filename, input.scopeId, input.userId);
         const chunks = await chunkDocument(input.content);
-        if (chunks.length === 0) {
-            return { documentId, chunks: 0 };
-        }
-        const provider = await this.ensureProvider();
+        const legacyId = makeLegacyDocumentId(input.content, input.filename, input.scopeId, input.userId);
+        if (legacyId !== documentId && hasSameDocumentChunks(db, legacyId, input, chunks)) documentId = legacyId;
+        const currentMetadata = parseJson(db.prepare("SELECT metadata FROM documents WHERE id=? AND scopeId=? AND userId=?").get(documentId, input.scopeId, input.userId)?.metadata) ?? {};
+        const previous = db.prepare("SELECT id,metadata FROM documents WHERE scopeId=? AND userId=? AND filename=? AND id<>? ORDER BY uploadedAt DESC,id DESC LIMIT 1").get(input.scopeId, input.userId, input.filename, documentId);
+        const previousMetadata = parseJson(previous?.metadata) ?? {};
+        const requestedPolicies = [input.processingPolicy, metadata.processingPolicy, currentMetadata.processingPolicy, previousMetadata.processingPolicy];
+        const legacySource = isLegacySourceDocument(currentMetadata) || isLegacySourceDocument(previousMetadata);
+        const processingPolicy = legacySource || requestedPolicies.includes('local-only') ? 'local-only'
+            : input.processingPolicy ?? metadata.processingPolicy ?? currentMetadata.processingPolicy ?? previousMetadata.processingPolicy
+                ?? (hasSourceIdentity(metadata) ? 'remote-allowed' : undefined);
+        if (processingPolicy !== undefined) metadata.processingPolicy = processingPolicy;
+        metadata.logicalDocumentId = previousMetadata.logicalDocumentId ?? previous?.id ?? documentId;
+        metadata.revision = previous ? (Number.isSafeInteger(previousMetadata.revision) ? previousMetadata.revision + 1 : 2) : 1;
+        if (previous) metadata.previousDocumentId = previous.id;
+        if (chunks.length === 0) return { documentId, chunks: 0 };
+        const provider = pinProvider(input[PINNED_PROVIDER_CAPABILITY] ?? await this.ensureProvider());
         let embeddings = null, dim = null, semanticErrorCode = null;
-        if (provider) {
+        if ((requiresLocalProcessing(metadata) || requiresCloudGrant(metadata, input)) && !isLocalProvider(provider)) {
+            semanticErrorCode = requiresLocalProcessing(metadata) ? 'REMOTE_PROCESSING_FORBIDDEN' : 'ROUTE_GRANT_REQUIRED';
+        }
+        else if (provider) {
             try {
+                if (metadata.processingPolicy === 'remote-authorized' && !isLocalProvider(provider)) {
+                    const consumed = await input[CLOUD_GRANT_CAPABILITY].consume({ content: input.content, provider });
+                    metadata.cloudGrantId = consumed.grantId;
+                }
                 const candidate = await provider.embedDocuments(chunks.map((c) => c.content));
                 if (candidate.length !== chunks.length) throw new KnowledgeUnavailableError(`embedding count mismatch: expected ${chunks.length}, got ${candidate.length}`);
                 dim = candidate[0]?.length ?? provider.getDimensions() ?? DEFAULT_VEC_DIMENSION;
@@ -159,51 +278,88 @@ export class LibKnowledgeStore {
                 embeddings = candidate;
                 this.vecDimension = dim;
                 this.ensureVectorTable(dim, input.scopeId, input.userId);
-            }
-            catch (error) {
-                // A knowledge upload must remain useful when the company
-                // embedding key is absent or the gateway is temporarily down.
-                // Persist text + lexical terms now; a later hybrid search or a
-                // manual reindex fills the semantic sidecar automatically.
-                semanticErrorCode = embeddingErrorCode(error);
-            }
-        }
-        else {
-            semanticErrorCode = "EMBEDDING_UNAVAILABLE";
-        }
-        const now = Date.now();
-        const insertChunk = db.prepare(`INSERT INTO chunks
-			 (id, documentId, chunkIndex, content, metadata, lexicalIndexed, lexicalVersion)
-			 VALUES (?, ?, ?, ?, ?, 1, ?)`);
-        const vecTable = embeddings ? this.vecTableName(dim, input.scopeId, input.userId) : null;
+            } catch (error) { semanticErrorCode = embeddingErrorCode(error); }
+        } else semanticErrorCode = "EMBEDDING_UNAVAILABLE";
+        return this.dispatch("knowledge.upload", {
+            documentId, chunks, metadata, embeddings, dim, semanticErrorCode, now: Date.now(),
+            providerModel: embeddings ? providerModel(provider) : null,
+            scopeId: input.scopeId, userId: input.userId, filename: input.filename, mimeType: input.mimeType,
+        });
+    }
+    commitUpload(prepared) {
+        if (!this.db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
+        if (!prepared || !Array.isArray(prepared.chunks) || typeof prepared.documentId !== "string") throw new KnowledgeUnavailableError("prepared knowledge upload is invalid");
+        const db = this.db, { documentId, chunks, metadata, embeddings, dim, semanticErrorCode, now, scopeId, userId, filename, mimeType } = prepared;
+        if (embeddings && (!Array.isArray(embeddings) || embeddings.length !== chunks.length)) throw new KnowledgeUnavailableError("embedding count mismatch");
+        if (embeddings) this.ensureVectorTable(dim, scopeId, userId);
+        const insertChunk = db.prepare(`INSERT INTO chunks (id, documentId, chunkIndex, content, metadata, lexicalIndexed, lexicalVersion) VALUES (?, ?, ?, ?, ?, 1, ?)`);
+        const vecTable = embeddings ? this.vecTableName(dim, scopeId, userId) : null;
         const insertVec = vecTable ? db.prepare(`INSERT INTO ${vecTable} (embedding, chunk_id) VALUES (?, ?)`) : null;
         const insertTerm = db.prepare("INSERT OR REPLACE INTO knowledge_terms(term, chunkId, frequency) VALUES (?, ?, ?)");
         const replaceAll = db.transaction((items) => {
-            for (const table of this.vectorTables()) db.prepare(`DELETE FROM ${table} WHERE chunk_id LIKE ?`).run(`${documentId}_chunk_%`);
+            deleteVectorRowsForDocument(db, documentId, this.vectorTables());
             db.prepare("DELETE FROM chunks WHERE documentId = ?").run(documentId);
             db.prepare("DELETE FROM documents WHERE id = ?").run(documentId);
-            db.prepare(`INSERT INTO documents (id, scopeId, userId, filename, mimeType, uploadedAt, chunkCount, metadata, semanticIndexed, semanticModel, semanticDimensions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(documentId, input.scopeId, input.userId, input.filename, input.mimeType, now, chunks.length, JSON.stringify(metadata), embeddings ? 1 : 0, embeddings ? providerModel(provider) : null, embeddings ? dim : null);
+            db.prepare("INSERT INTO documents (id, scopeId, userId, filename, mimeType, uploadedAt, chunkCount, metadata, semanticIndexed, semanticModel, semanticDimensions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(documentId, scopeId, userId, filename, mimeType, now, chunks.length, JSON.stringify(metadata), embeddings ? 1 : 0, embeddings ? prepared.providerModel : null, embeddings ? dim : null);
             for (const { chunk, embedding } of items) {
                 const chunkId = `${documentId}_chunk_${chunk.index}`;
                 insertChunk.run(chunkId, documentId, chunk.index, chunk.content, JSON.stringify({}), KNOWLEDGE_SCHEMA_VERSION);
-                for (const [term, frequency] of lexicalTermCounts(documentLexicalText(input.filename, metadata, chunk.content))) insertTerm.run(term, chunkId, frequency);
+                for (const [term, frequency] of lexicalTermCounts(documentLexicalText(filename, metadata, chunk.content))) insertTerm.run(term, chunkId, frequency);
                 if (insertVec && embedding) insertVec.run(this.floatArrayToBytes(embedding), chunkId);
             }
         });
         replaceAll(chunks.map((chunk, i) => ({ chunk, embedding: embeddings?.[i] })));
         return { documentId, chunks: chunks.length, semanticIndexed: !!embeddings, semanticPending: !embeddings, ...(semanticErrorCode ? { semanticErrorCode } : {}) };
     }
+    commitDelete(input) {
+        if (!this.db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
+        const documentId = validDocumentId(input?.id), scopeId = input?.scopeId, userId = input?.userId;
+        const row = this.db.prepare("SELECT id FROM documents WHERE id = ? AND scopeId = ? AND userId = ?").get(documentId, scopeId, userId);
+        if (!row) return { deleted: false };
+        const vectorTables = this.vectorTables();
+        this.db.transaction(() => {
+            deleteVectorRowsForDocument(this.db, documentId, vectorTables);
+            this.db.prepare("DELETE FROM chunks WHERE documentId = ?").run(documentId);
+            this.db.prepare("DELETE FROM documents WHERE id = ? AND scopeId = ? AND userId = ?").run(documentId, scopeId, userId);
+        })();
+        return { deleted: true };
+    }
+    commitDeleteVectors(input) { return this.commitDelete(input); }
+    commitLexicalReindex(input) {
+        if (!this.db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
+        const documentId = validDocumentId(input?.id);
+        const chunks = this.db.prepare("SELECT c.id,c.content,d.filename,d.metadata AS documentMetadata FROM chunks c JOIN documents d ON d.id=c.documentId WHERE c.documentId=? AND d.scopeId=? AND d.userId=? ORDER BY c.chunkIndex").all(documentId, input.scopeId, input.userId);
+        this.db.transaction(() => {
+            this.db.prepare("DELETE FROM knowledge_terms WHERE chunkId LIKE ?").run(`${documentId}_chunk_%`);
+            for (const chunk of chunks) this.indexLexicalChunk(chunk.id, chunk.content, chunk.filename, parseJson(chunk.documentMetadata));
+        })();
+        return { reindexed: chunks.length > 0, chunks: chunks.length };
+    }
+    commitVectorReindex(prepared) {
+        if (!this.db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
+        const { id, scopeId, userId, chunks, embeddings, dim, providerModel: model } = prepared;
+        if (!Array.isArray(chunks) || !Array.isArray(embeddings) || chunks.length !== embeddings.length) throw new KnowledgeUnavailableError("prepared vector reindex is invalid");
+        this.ensureVectorTable(dim, scopeId, userId);
+        const table = this.vecTableName(dim, scopeId, userId), insert = this.db.prepare(`INSERT INTO ${table}(embedding,chunk_id) VALUES (?,?)`);
+        this.db.transaction(() => {
+            deleteVectorRowsForDocument(this.db, id, this.vectorTables());
+            for (let index = 0; index < chunks.length; index++) insert.run(this.floatArrayToBytes(embeddings[index]), chunks[index].id);
+            this.db.prepare("UPDATE documents SET semanticIndexed=1,semanticModel=?,semanticDimensions=? WHERE id=? AND scopeId=? AND userId=?").run(model, dim, id, scopeId, userId);
+        })();
+        return { reindexed: true, chunks: chunks.length, semanticIndexed: true, semanticPending: false };
+    }
     deleteDocumentVectors(documentId, dim, scopeId, userId) {
         if (!this.db)
             return;
         const vecTable = this.vecTableName(dim, scopeId, userId);
+        const owned = this.db.prepare("SELECT id FROM documents WHERE id = ? AND scopeId = ? AND userId = ?").get(documentId, scopeId, userId);
+        if (!owned) return { deleted: false };
         // Remove vectors by prefix so stale rows left by earlier crashes or
         // partially-failed transactions are also cleaned up.
-        const deleteVec = this.db.prepare(`DELETE FROM ${vecTable} WHERE chunk_id LIKE ?`);
         const deleteChunks = this.db.prepare("DELETE FROM chunks WHERE documentId = ?");
         const deleteDoc = this.db.prepare("DELETE FROM documents WHERE id = ?");
         const deleteAll = this.db.transaction(() => {
-            deleteVec.run(`${documentId}_chunk_%`);
+            deleteVectorRowsForDocument(this.db, documentId, [vecTable]);
             deleteChunks.run(documentId);
             deleteDoc.run(documentId);
         });
@@ -220,16 +376,16 @@ export class LibKnowledgeStore {
         if (scopeCount === 0) return { chunks: [], mode, semanticIndexed: true, semanticPending: false };
         const byId = new Map();
         if (mode !== "semantic") {
-            await this.ensureLexicalIndex(input.scopeId, input.userId);
+            await this.dispatch('maintenance.knowledge.lexical', { scopeId: input.scopeId, userId: input.userId }, true);
             for (const hit of this.searchLexical({ ...input, limit: Math.max(limit * 5, 50) })) byId.set(hit.id, { row: hit, lexical: hit.score });
         }
         if (mode !== "keyword") {
-            const provider = await this.ensureProvider();
-            if (provider) {
+            const provider = pinProvider(input[PINNED_PROVIDER_CAPABILITY] ?? await this.ensureProvider());
+            if (provider && this.vectorEligibleDocumentIds(provider, input.scopeId, input.userId).length) {
                 try {
                     const queryEmbedding = await this.embedQueryCached(provider, input.query);
                     const dim = queryEmbedding.length || provider.getDimensions() || this.vecDimension;
-                    await this.ensureScopeVectors(provider, dim, input.scopeId, input.userId);
+                    await this.dispatch('maintenance.knowledge.vectors', { provider, dim, scopeId: input.scopeId, userId: input.userId }, true);
                     const queryBytes = this.floatArrayToBytes(queryEmbedding);
                     const vecTable = this.vecTableName(dim, input.scopeId, input.userId);
                     const fetchLimit = allowedDocuments ? scopeCount : Math.min(scopeCount, Math.max(limit * 8, 80));
@@ -255,6 +411,7 @@ export class LibKnowledgeStore {
             const row = value.row;
             if (allowedDocuments && !allowedDocuments.has(row.documentId)) continue;
             const documentMetadata = row.metadata?.document ?? {};
+            if (this.isRevokedDocumentMetadata(row.metadata)) continue;
             if (metadataFilter && !Object.entries(metadataFilter).every(([key, expected]) => JSON.stringify(documentMetadata?.[key]) === JSON.stringify(expected))) continue;
             const semantic = typeof value.semantic === "number" ? value.semantic : null;
             const lexical = typeof value.lexical === "number" ? value.lexical : null;
@@ -276,7 +433,7 @@ export class LibKnowledgeStore {
 				 LIMIT ?`)
             .all(input.scopeId, input.userId, input.limit);
         return {
-            documents: rows.map((r) => ({
+            documents: rows.filter((r) => input.includeRevoked === true || !this.isRevokedDocumentMetadata(parseJson(r.metadata))).map((r) => ({
                 id: r.id,
                 filename: r.filename,
                 mimeType: r.mimeType,
@@ -284,6 +441,28 @@ export class LibKnowledgeStore {
                 chunks: r.chunkCount,
                 metadata: parseJson(r.metadata),
                 semanticIndexed: r.semanticIndexed === 1,
+                semanticPending: r.chunkCount > 0 && r.semanticIndexed !== 1,
+                semanticModel: r.semanticModel ?? null,
+                semanticDimensions: Number.isSafeInteger(r.semanticDimensions) ? r.semanticDimensions : null,
+            })),
+        };
+    }
+    /** ID-keyset discovery for MCP resources; no interactive-list truncation or content loading. */
+    async listDocumentsForDiscovery(input) {
+        const afterId = input?.afterId === undefined ? null : validDocumentId(input.afterId);
+        const limit = Math.max(1, Math.min(500, input?.limit ?? 500));
+        this.ensureDb();
+        const rows = this.db
+            ?.prepare(`SELECT id, filename, mimeType, uploadedAt, chunkCount, metadata, semanticIndexed, semanticModel, semanticDimensions
+                 FROM documents
+                 WHERE scopeId = ? AND userId = ? AND (? IS NULL OR id > ?)
+                 ORDER BY id ASC
+                 LIMIT ?`)
+            .all(input.scopeId, input.userId, afterId, afterId, limit);
+        return {
+            documents: rows.filter((r) => input.includeRevoked === true || !this.isRevokedDocumentMetadata(parseJson(r.metadata))).map((r) => ({
+                id: r.id, filename: r.filename, mimeType: r.mimeType, uploadedAt: r.uploadedAt,
+                chunks: r.chunkCount, metadata: parseJson(r.metadata), semanticIndexed: r.semanticIndexed === 1,
                 semanticPending: r.chunkCount > 0 && r.semanticIndexed !== 1,
                 semanticModel: r.semanticModel ?? null,
                 semanticDimensions: Number.isSafeInteger(r.semanticDimensions) ? r.semanticDimensions : null,
@@ -301,45 +480,43 @@ export class LibKnowledgeStore {
         const document = this.db.prepare(`SELECT id, filename, mimeType, uploadedAt, chunkCount, metadata, semanticIndexed, semanticModel, semanticDimensions
             FROM documents WHERE id=? AND scopeId=? AND userId=?`).get(documentId, input.scopeId, input.userId);
         if (!document) return { document: null, chunks: [] };
+        const documentMetadata = parseJson(document.metadata) ?? {};
+        if (input.includeRevoked !== true && this.isRevokedDocumentMetadata(documentMetadata)) return { document: null, chunks: [] };
         const chunks = this.db.prepare(`SELECT id, documentId, chunkIndex, content, metadata
             FROM chunks WHERE documentId=? ORDER BY chunkIndex LIMIT ?`).all(documentId, Math.max(1, Math.min(5000, input.limit ?? 5000)));
         return {
-            document: { id: document.id, filename: document.filename, mimeType: document.mimeType, uploadedAt: document.uploadedAt, chunks: document.chunkCount, metadata: parseJson(document.metadata) ?? {}, semanticIndexed: document.semanticIndexed === 1, semanticPending: document.chunkCount > 0 && document.semanticIndexed !== 1, semanticModel: document.semanticModel ?? null, semanticDimensions: Number.isSafeInteger(document.semanticDimensions) ? document.semanticDimensions : null },
+            document: { id: document.id, filename: document.filename, mimeType: document.mimeType, uploadedAt: document.uploadedAt, chunks: document.chunkCount, metadata: documentMetadata, semanticIndexed: document.semanticIndexed === 1, semanticPending: document.chunkCount > 0 && document.semanticIndexed !== 1, semanticModel: document.semanticModel ?? null, semanticDimensions: Number.isSafeInteger(document.semanticDimensions) ? document.semanticDimensions : null },
             chunks: chunks.map((row) => ({ id: row.id, documentId: row.documentId, chunkIndex: row.chunkIndex, content: row.content, metadata: parseJson(row.metadata) ?? {} })),
         };
     }
     async reindexDocument(input) {
         const documentId = validDocumentId(input?.id);
         this.ensureDb();
-        const document = this.db.prepare("SELECT id,semanticIndexed FROM documents WHERE id=? AND scopeId=? AND userId=?").get(documentId, input.scopeId, input.userId);
+        const document = this.db.prepare("SELECT id,semanticIndexed,chunkCount,metadata FROM documents WHERE id=? AND scopeId=? AND userId=?").get(documentId, input.scopeId, input.userId);
         if (!document) return { reindexed: false, chunks: 0 };
-        const chunks = this.db.prepare(`SELECT c.id,c.content,d.filename,d.metadata AS documentMetadata
+        this.dispatch("knowledge.reindex.lexical", { id: documentId, scopeId: input.scopeId, userId: input.userId });
+        const provider = pinProvider(input[PINNED_PROVIDER_CAPABILITY] ?? await this.ensureProvider());
+        let semanticIndexed = document.semanticIndexed === 1;
+        let semanticErrorCode = (requiresLocalProcessing(parseJson(document.metadata)) || requiresCloudGrant(parseJson(document.metadata), input)) && !isLocalProvider(provider) ? requiresLocalProcessing(parseJson(document.metadata)) ? 'REMOTE_PROCESSING_FORBIDDEN' : 'ROUTE_GRANT_REQUIRED' : null;
+        const chunks = semanticErrorCode ? [] : this.db.prepare(`SELECT c.id,c.content,d.filename,d.metadata AS documentMetadata
             FROM chunks c JOIN documents d ON d.id=c.documentId WHERE c.documentId=? ORDER BY c.chunkIndex`).all(documentId);
-        this.db.transaction(() => {
-            this.db.prepare("DELETE FROM knowledge_terms WHERE chunkId LIKE ?").run(`${documentId}_chunk_%`);
-            for (const chunk of chunks) this.indexLexicalChunk(chunk.id, chunk.content, chunk.filename, parseJson(chunk.documentMetadata));
-        })();
-        const provider = await this.ensureProvider();
-        let semanticIndexed = document.semanticIndexed === 1, semanticErrorCode = null;
-        if (provider && chunks.length) {
+        if (!semanticErrorCode && provider && chunks.length) {
             try {
+                if (parseJson(document.metadata)?.processingPolicy === 'remote-authorized' && !isLocalProvider(provider)) {
+                    await input[CLOUD_GRANT_CAPABILITY].consume({ content: chunks.map((row) => row.content).join('\n'), provider });
+                }
                 const embeddings = await provider.embedDocuments(chunks.map((row) => row.content));
                 if (embeddings.length !== chunks.length) throw new KnowledgeUnavailableError("embedding count mismatch");
                 const dim = embeddings[0]?.length ?? provider.getDimensions() ?? DEFAULT_VEC_DIMENSION;
                 if (!Number.isSafeInteger(dim) || dim <= 0 || embeddings.some((row) => !Array.isArray(row) || row.length !== dim)) throw new KnowledgeUnavailableError("embedding dimensions are invalid");
-                this.vecDimension = dim;this.ensureVectorTable(dim, input.scopeId, input.userId);
-                const table = this.vecTableName(dim, input.scopeId, input.userId), insert = this.db.prepare(`INSERT INTO ${table}(embedding,chunk_id) VALUES (?,?)`);
-                this.db.transaction(() => {
-                    for (const name of this.vectorTables()) this.db.prepare(`DELETE FROM ${name} WHERE chunk_id LIKE ?`).run(`${documentId}_chunk_%`);
-                    for (let index = 0; index < chunks.length; index++) insert.run(this.floatArrayToBytes(embeddings[index]), chunks[index].id);
-                    this.db.prepare("UPDATE documents SET semanticIndexed=1,semanticModel=?,semanticDimensions=? WHERE id=?").run(providerModel(provider), dim, documentId);
-                })();
+                this.vecDimension = dim;
+                this.dispatch("knowledge.reindex.vectors", { id: documentId, scopeId: input.scopeId, userId: input.userId, chunks, embeddings, dim, providerModel: providerModel(provider) });
                 semanticIndexed = true;
             }
             catch (error) { semanticErrorCode = embeddingErrorCode(error); }
         }
-        else if (!provider) semanticErrorCode = "EMBEDDING_UNAVAILABLE";
-        return { reindexed: true, chunks: chunks.length, semanticIndexed, semanticPending: chunks.length > 0 && !semanticIndexed, ...(semanticErrorCode ? { semanticErrorCode } : {}) };
+        else if (!semanticErrorCode && !provider) semanticErrorCode = "EMBEDDING_UNAVAILABLE";
+        return { reindexed: true, chunks: Number(document.chunkCount) || 0, semanticIndexed, semanticPending: Number(document.chunkCount) > 0 && !semanticIndexed, ...(semanticErrorCode ? { semanticErrorCode } : {}) };
     }
     async deleteDocuments(input) {
         const ids = [...new Set(Array.isArray(input?.ids) ? input.ids.map(validDocumentId) : [])];
@@ -351,31 +528,8 @@ export class LibKnowledgeStore {
     async deleteDocument(input) {
         const documentId = validDocumentId(input?.id);
         this.ensureDb();
-        const db = this.db;
-        if (!db) {
-            throw new KnowledgeUnavailableError("knowledge storage is unavailable");
-        }
-        // Scope and user are part of the deletion predicate. A caller can never
-        // remove a document that is merely guessed from another scope.
-        const row = db.prepare("SELECT id FROM documents WHERE id = ? AND scopeId = ? AND userId = ?").get(documentId, input.scopeId, input.userId);
-        if (!row) {
-            return { deleted: false };
-        }
-        // A document may have been embedded under an older model dimension.
-        // Clear every owned vector table, rather than only the current provider's
-        // table, so deletion remains available while embedding is disabled.
-        const vectorTables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'knowledge_vec_%'").all()
-            .map((entry) => entry.name)
-            .filter((name) => /^knowledge_vec_\d+(?:_[a-f0-9]{16})?$/.test(name));
-        const remove = db.transaction(() => {
-            for (const name of vectorTables) {
-                db.prepare(`DELETE FROM ${name} WHERE chunk_id LIKE ?`).run(`${documentId}_chunk_%`);
-            }
-            db.prepare("DELETE FROM chunks WHERE documentId = ?").run(documentId);
-            db.prepare("DELETE FROM documents WHERE id = ? AND scopeId = ? AND userId = ?").run(documentId, input.scopeId, input.userId);
-        });
-        remove();
-        return { deleted: true };
+        if (!this.db) throw new KnowledgeUnavailableError("knowledge storage is unavailable");
+        return this.dispatch("knowledge.delete", { id: documentId, scopeId: input.scopeId, userId: input.userId });
     }
     rowsByChunkIds(chunkIds, scopeId, userId) {
         if (!chunkIds.length) return [];
@@ -383,6 +537,10 @@ export class LibKnowledgeStore {
         return this.db.prepare(`SELECT c.id,c.documentId,c.chunkIndex,c.content,c.metadata,d.filename,d.metadata AS documentMetadata
             FROM chunks c JOIN documents d ON d.id=c.documentId
             WHERE c.id IN (${placeholders}) AND d.scopeId=? AND d.userId=?`).all(...chunkIds, scopeId, userId);
+    }
+    isRevokedDocumentMetadata(metadata) {
+        const document = metadata?.document ?? {};
+        return metadata?.revoked === true || metadata?.authorizationStatus === 'revoked' || document.revoked === true || document.authorizationStatus === 'revoked';
     }
     visibleChunk(row) {
         return { id: row.id, content: row.content, documentId: row.documentId, documentName: row.filename, score: 0, chunkIndex: row.chunkIndex, metadata: { ...(parseJson(row.metadata) ?? {}), document: parseJson(row.documentMetadata) ?? {} } };
@@ -434,32 +592,48 @@ export class LibKnowledgeStore {
             this.db.transaction(() => { for (const row of rows) this.indexLexicalChunk(row.id, row.content, row.filename, parseJson(row.documentMetadata)); })();
         }
     }
+    vectorEligibleDocumentIds(provider, scopeId, userId) {
+        const local = isLocalProvider(provider);
+        return this.db.prepare("SELECT id,metadata FROM documents WHERE scopeId=? AND userId=? AND chunkCount>0").all(scopeId, userId)
+            .filter((row) => local || (!requiresLocalProcessing(parseJson(row.metadata)) && !requiresCloudGrant(parseJson(row.metadata), {}))).map((row) => row.id);
+    }
     async ensureScopeVectors(provider, dim, scopeId, userId) {
-        const jobKey = `${providerModel(provider)}\0${dim}\0${userId}\0${scopeId}`;
-        const running = this.scopeVectorJobs.get(jobKey);
-        if (running) return running;
-        const job = (async () => {
-            const table = this.vecTableName(dim, scopeId, userId);
-            const tableExisted = !!this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table);
-            this.ensureVectorTable(dim, scopeId, userId);
-            const model = providerModel(provider);
-            const pendingDocuments = Number(this.db.prepare(`SELECT count(*) AS count FROM documents
-                WHERE scopeId=? AND userId=? AND chunkCount>0 AND (semanticIndexed=0 OR semanticModel IS NOT ? OR semanticDimensions IS NOT ?)`).get(scopeId, userId, model, dim)?.count ?? 0);
-            if (tableExisted && pendingDocuments === 0) return;
-            const existing = new Set(this.db.prepare(`SELECT chunk_id FROM ${table}`).all().map((row) => row.chunk_id));
-            const missing = this.db.prepare(`SELECT c.id,c.content FROM chunks c JOIN documents d ON d.id=c.documentId
-                WHERE d.scopeId=? AND d.userId=? ORDER BY c.id`).all(scopeId, userId).filter((row) => !existing.has(row.id));
-            const insert = this.db.prepare(`INSERT INTO ${table}(embedding,chunk_id) VALUES (?,?)`);
-            for (let offset = 0; offset < missing.length; offset += 64) {
-                const batch = missing.slice(offset, offset + 64), embeddings = await provider.embedDocuments(batch.map((row) => row.content));
-                if (embeddings.length !== batch.length || embeddings.some((row) => !Array.isArray(row) || row.length !== dim)) throw new KnowledgeUnavailableError("embedding count or dimensions mismatch");
-                this.db.transaction(() => { for (let index = 0; index < batch.length; index++) insert.run(this.floatArrayToBytes(embeddings[index]), batch[index].id); })();
-            }
-            this.db.prepare("UPDATE documents SET semanticIndexed=1,semanticModel=?,semanticDimensions=? WHERE scopeId=? AND userId=? AND chunkCount>0").run(model, dim, scopeId, userId);
+        provider = pinProvider(provider);
+        // Policy filtering happens before selecting chunk content. Restricted
+        // documents are neither sent to the provider nor marked as processed.
+        const documentIds = this.vectorEligibleDocumentIds(provider, scopeId, userId);
+        if (!documentIds.length) return { noop: true, model: null, dim, scopeId, userId, documentIds, missing: [], embeddings: [] };
+        const placeholders = documentIds.map(() => '?').join(',');
+        const table = this.vecTableName(dim, scopeId, userId);
+        const tableExisted = !!this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table);
+        const model = providerModel(provider);
+        const pendingDocuments = Number(this.db.prepare(`SELECT count(*) AS count FROM documents
+            WHERE scopeId=? AND userId=? AND chunkCount>0 AND id IN (${placeholders}) AND (semanticIndexed=0 OR semanticModel IS NOT ? OR semanticDimensions IS NOT ?)`).get(scopeId, userId, ...documentIds, model, dim)?.count ?? 0);
+        if (tableExisted && pendingDocuments === 0) return { noop: true, model, dim, scopeId, userId, documentIds, missing: [], embeddings: [] };
+        const existing = tableExisted ? new Set(this.db.prepare(`SELECT chunk_id FROM ${table}`).all().map((row) => row.chunk_id)) : new Set();
+        const missing = this.db.prepare(`SELECT c.id,c.content FROM chunks c JOIN documents d ON d.id=c.documentId
+            WHERE d.scopeId=? AND d.userId=? AND d.id IN (${placeholders}) ORDER BY c.id`).all(scopeId, userId, ...documentIds).filter((row) => !existing.has(row.id));
+        const embeddings = [];
+        for (let offset = 0; offset < missing.length; offset += 64) {
+            const batch = missing.slice(offset, offset + 64), values = await provider.embedDocuments(batch.map((row) => row.content));
+            if (values.length !== batch.length || values.some((row) => !Array.isArray(row) || row.length !== dim)) throw new KnowledgeUnavailableError("embedding count or dimensions mismatch");
+            embeddings.push(...values);
+        }
+        return { noop: false, model, dim, scopeId, userId, documentIds, missing, embeddings };
+    }
+    commitScopeVectors(prepared) {
+        if (prepared.noop) return { indexed: 0 };
+        const { model, dim, scopeId, userId, documentIds, missing, embeddings } = prepared;
+        if (!Array.isArray(documentIds) || !documentIds.length) return { indexed: 0 };
+        this.ensureVectorTable(dim, scopeId, userId);
+        const table = this.vecTableName(dim, scopeId, userId);
+        const insert = this.db.prepare(`INSERT INTO ${table}(embedding,chunk_id) VALUES (?,?)`);
+        const placeholders = documentIds.map(() => '?').join(',');
+        this.db.transaction(() => {
+            for (let index = 0; index < missing.length; index++) insert.run(this.floatArrayToBytes(embeddings[index]), missing[index].id);
+            this.db.prepare(`UPDATE documents SET semanticIndexed=1,semanticModel=?,semanticDimensions=? WHERE scopeId=? AND userId=? AND chunkCount>0 AND id IN (${placeholders})`).run(model, dim, scopeId, userId, ...documentIds);
         })();
-        this.scopeVectorJobs.set(jobKey, job);
-        try { await job; }
-        finally { if (this.scopeVectorJobs.get(jobKey) === job) this.scopeVectorJobs.delete(jobKey); }
+        return { indexed: missing.length };
     }
     async embedQueryCached(provider, query) {
         const now = Date.now(), key = `${providerModel(provider)}\0${String(query).normalize("NFKC").trim()}`;
@@ -480,24 +654,27 @@ export class LibKnowledgeStore {
         if (this.closed)
             return;
         this.closed = true;
-        try {
-            this.db?.close();
-        }
-        catch {
-            // ignore
-        }
-        this.db = null;
+        const closing = this.ownsLocalWriter ? this.localWriter?.close?.() : undefined;
+        const closeDb = () => {
+            try { this.db?.close(); }
+            catch { /* ignore */ }
+            this.db = null;
+        };
+        if (closing && typeof closing.then === 'function') return closing.then(closeDb);
+        closeDb();
     }
     ensureDb() {
         if (this.db)
             return;
+        assertSqliteLocation(this.dbPath, { kind: 'sqlite' });
         ensureDirSync(dirname(this.dbPath));
         const db = createKnowledgeDatabase(this.dbPath, { forceBuiltin: this.forceBuiltin });
         try {
             const appId = Number(db.pragma("application_id", { simple: true }) ?? 0);
             const version = Number(db.pragma("user_version", { simple: true }) ?? 0);
             const names = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((row) => row.name);
-            const foreign = names.some((name) => !["documents", "chunks", "knowledge_terms"].includes(name) && !name.startsWith("knowledge_vec_"));
+            const writerTables = new Set(["ctx_writer_lease", "ctx_commit_generations", "ctx_writer_commands", "ctx_writer_outbox", "knowledge_projection_map", "knowledge_projection_state"]);
+            const foreign = names.some((name) => !["documents", "chunks", "knowledge_terms"].includes(name) && !writerTables.has(name) && !name.startsWith("knowledge_vec_"));
             if (foreign || (appId !== 0 && appId !== KNOWLEDGE_APPLICATION_ID) || version > KNOWLEDGE_SCHEMA_VERSION) throw new KnowledgeUnavailableError("knowledge database is not owned by agentOS context");
             db.pragma("journal_mode = WAL");
             db.pragma("foreign_keys = ON");
@@ -551,6 +728,7 @@ export class LibKnowledgeStore {
             if (appId === 0) db.pragma("application_id = " + KNOWLEDGE_APPLICATION_ID);
             if (version < KNOWLEDGE_SCHEMA_VERSION) db.pragma("user_version = " + KNOWLEDGE_SCHEMA_VERSION);
             this.db = db;
+            if (!this.localWriter) this.createLocalWriter();
         }
         catch (error) {
             try { db.close(); } catch {}
@@ -588,7 +766,9 @@ export class LibKnowledgeStore {
                 const mod = await import("@melandlabs/opencontext");
                 const LocalProvider = mod.LocalTransformersEmbeddingProvider;
                 if (typeof LocalProvider === "function") {
-                    return new LocalProvider();
+                    // This facade explicitly constructs the local ONNX provider.
+                    // Mark it so local-only source policy can recognize it.
+                    return Object.assign(new LocalProvider(), { isLocal: true });
                 }
             }
             catch {
@@ -622,6 +802,23 @@ function validDocumentId(value) {
 function providerModel(provider) {
     try { return String(provider?.getModelName?.() ?? "unknown"); }
     catch { return "unknown"; }
+}
+function pinProvider(provider) { return provider?.pin?.() ?? provider; }
+function isLocalProvider(provider) {
+    try { return provider?.isLocal === true; }
+    catch { return false; }
+}
+function hasSourceIdentity(metadata) {
+    return ['sourceId', 'sourceRevisionId', 'sourceItemId'].some((key) => typeof metadata?.[key] === 'string' && metadata[key].length > 0);
+}
+function isLegacySourceDocument(metadata) {
+    return hasSourceIdentity(metadata) && metadata.processingPolicy === undefined;
+}
+function requiresCloudGrant(metadata, input) {
+    return metadata?.processingPolicy === 'remote-authorized' && typeof input?.[CLOUD_GRANT_CAPABILITY]?.consume !== 'function';
+}
+function requiresLocalProcessing(metadata) {
+    return metadata?.processingPolicy === 'local-only' || isLegacySourceDocument(metadata);
 }
 function embeddingErrorCode(error) {
     const code = typeof error?.code === "string" && error.code ? error.code : "EMBEDDING_UNAVAILABLE";
@@ -684,9 +881,21 @@ function documentLexicalText(filename, metadata, content) {
 }
 function makeDocumentId(content, filename, scopeId, userId) {
     const hash = createHash("sha256")
+        .update(`${userId}:${scopeId}:${filename}:${content}`)
+        .digest("hex");
+    return `doc-${hash.slice(0, 24)}`;
+}
+function makeLegacyDocumentId(content, filename, scopeId, userId) {
+    const hash = createHash("sha256")
         .update(`${userId}:${scopeId}:${filename}:${content.slice(0, 4096)}`)
         .digest("hex");
     return `doc-${hash.slice(0, 24)}`;
+}
+function hasSameDocumentChunks(db, legacyId, input, chunks) {
+    const previous = db.prepare("SELECT id FROM documents WHERE id=? AND scopeId=? AND userId=?").get(legacyId, input.scopeId, input.userId);
+    if (!previous) return false;
+    const existing = db.prepare("SELECT chunkIndex,content FROM chunks WHERE documentId=? ORDER BY chunkIndex").all(legacyId);
+    return existing.length === chunks.length && existing.every((row, index) => row.chunkIndex === chunks[index].index && row.content === chunks[index].content);
 }
 async function chunkDocument(content) {
     if (!content.trim())

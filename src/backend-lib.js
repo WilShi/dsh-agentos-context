@@ -15,6 +15,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { classifyBackendError } from "./errors.js";
 import { LibKnowledgeStore } from "./knowledge-store.js";
+import { getOpenContextPath } from "@melandlabs/env-config";
 let _createUnifiedSearch = null;
 let _createUnifiedSearchProbed = false;
 async function probeUnifiedSearchFactory() {
@@ -92,6 +93,10 @@ export function createLibBackend(config, options = {}) {
     // upstream gaps that kept sqlite-vec empty: unified search got no
     // embedQuery, and remember() never wrote embedding fields.
     const embeddingProvider = options.embeddingProvider ?? null;
+    const knowledgeDbPath = options.knowledgeDbPath ?? getOpenContextPath("dsh-knowledge.db");
+    const legacyDbPath = options.legacyDbPath ?? getOpenContextPath("memory", "store.db");
+    let operationsSecurity = options.security ?? null;
+    let operationsSources = options.sources ?? null;
     async function canUseEmbedding() {
         if (!embeddingProvider)
             return false;
@@ -116,7 +121,9 @@ export function createLibBackend(config, options = {}) {
         return factory();
     }
     let initPromise;
+    let disposed = false;
     async function ensureInit() {
+        if (disposed) throw Object.assign(new Error("backend is disposed"), { code: "BACKEND_DISPOSED" });
         if (initPromise)
             return initPromise;
         initPromise = (async () => {
@@ -144,8 +151,9 @@ export function createLibBackend(config, options = {}) {
     const resolveBot = (override) => override || DEFAULT_BOT_ID;
     let knowledgeStore = options.knowledgeStore ?? null;
     function getKnowledgeStore() {
+        if (disposed) throw Object.assign(new Error("backend is disposed"), { code: "BACKEND_DISPOSED" });
         if (!knowledgeStore) {
-            knowledgeStore = new LibKnowledgeStore(embeddingProvider ? { provider: embeddingProvider } : {});
+            knowledgeStore = new LibKnowledgeStore({ dbPath: knowledgeDbPath, ...(embeddingProvider ? { provider: embeddingProvider } : {}), coordinator: options.coordinator });
         }
         return knowledgeStore;
     }
@@ -353,12 +361,10 @@ export function createLibBackend(config, options = {}) {
             throw new Error("raw message storage is not available in this environment");
         const userId = resolveUser(input.userId);
         const botId = resolveBot(input.botId);
-        if (typeof manager.deprecateMessages === "function") {
-            await withTimeout(manager.deprecateMessages([input.id], {
-                reason: input.reason ?? "revised",
-                deprecatedAt: nowMs(),
-                userId,
-            }), opts?.timeoutMs ?? config.timeoutMs, opts?.signal);
+        if (typeof manager.deprecateMessages !== "function") {
+            const error = new Error("legacy storage does not support soft deprecation");
+            error.code = "DEPRECATION_UNSUPPORTED";
+            throw error;
         }
         const stored = await remember({
             content: input.content,
@@ -370,16 +376,40 @@ export function createLibBackend(config, options = {}) {
             botId,
         }, opts);
         const newId = stored.ids[0] ?? makeIdempotentId(`${userId}|${botId}|${nowMs()}|${input.content}`);
+        try {
+            await withTimeout(manager.deprecateMessages([input.id], {
+                reason: input.reason ?? "revised",
+                deprecatedAt: nowMs(),
+                userId,
+            }), opts?.timeoutMs ?? config.timeoutMs, opts?.signal);
+        }
+        catch (error) {
+            try {
+                await withTimeout(manager.deprecateMessages([newId], {
+                    reason: "revise-rollback",
+                    deprecatedAt: nowMs(),
+                    userId,
+                }), opts?.timeoutMs ?? config.timeoutMs, opts?.signal);
+            }
+            catch {
+                error.code = "DEPRECATION_ROLLBACK_FAILED";
+            }
+            throw error;
+        }
         return { deprecatedId: input.id, newId };
     }
     async function retire(input, opts) {
         const { manager, ready } = await ensureInit();
-        if (!ready)
-            return { ok: true };
+        if (!ready) {
+            const error = new Error("raw message storage is not available in this environment");
+            error.code = "RAW_MESSAGE_STORE_UNAVAILABLE";
+            throw error;
+        }
         const userId = resolveUser(input.userId);
         if (typeof manager.deprecateMessages !== "function") {
-            // No-op when the storage adapter doesn't support soft deprecation.
-            return { ok: true };
+            const error = new Error("legacy storage does not support soft deprecation");
+            error.code = "DEPRECATION_UNSUPPORTED";
+            throw error;
         }
         await withTimeout(manager.deprecateMessages([input.id], {
             reason: input.reason ?? "retired",
@@ -549,9 +579,44 @@ export function createLibBackend(config, options = {}) {
             return { ok: false, mode: "lib", details: classified.message };
         }
     }
+    function getOperationsState() {
+        return {
+            knowledgeDbPath,
+            legacyDbPath,
+            knowledgeLocalWriter: knowledgeStore?.localWriter ?? null,
+            coordinator: options.coordinator ?? null,
+            syncState: options.syncState,
+            revocationLedger: options.revocationLedger,
+            security: operationsSecurity,
+            sources: operationsSources,
+        };
+    }
+    function setOperationsSecurity(value) {
+        operationsSecurity = value ?? null;
+        return getOperationsState();
+    }
+    function getKnowledgeStoreInstance() {
+        return getKnowledgeStore();
+    }
+    function setOperationsSources(value) {
+        operationsSources = value ?? null;
+        return getOperationsState();
+    }
+    function ensureKnowledgeStorage() {
+        // Materialize the real, schema-owned empty knowledge authority. Never
+        // synthesize a legacy database: a fresh install declares it optional.
+        getKnowledgeStore().ensureDb();
+        return getOperationsState();
+    }
     async function dispose() {
+        if (disposed) return;
+        disposed = true;
+        if (initPromise) {
+            try { await initPromise; }
+            catch { /* the initialization failure is handled by the caller */ }
+        }
         try {
-            knowledgeStore?.close();
+            await knowledgeStore?.close?.();
         }
         catch {
             // ignore
@@ -588,6 +653,11 @@ export function createLibBackend(config, options = {}) {
         searchInsights,
         captureInsight,
         health,
+        getOperationsState,
+        setOperationsSecurity,
+        setOperationsSources,
+        getKnowledgeStoreInstance,
+        ensureKnowledgeStorage,
         dispose,
     };
 }

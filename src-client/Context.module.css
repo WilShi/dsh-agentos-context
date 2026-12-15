@@ -697,3 +697,151 @@
   .node, .nodeCompact circle, .edge, .communityHull, .communityViewHull { transition: none !important; }
   .nodeCompact:hover circle, .nodeCompact:focus-visible circle { transform: none; }
 }
+
+/* Source-first inspector: dense operational evidence, not article cards. */
+.memoryOriginal {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: min(48vh, 420px);
+  margin: 0;
+  overflow: auto;
+  font: inherit;
+  line-height: 1.65;
+  tab-size: 2;
+}
+.metadataDisclosure {
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+.metadataDisclosure summary {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.metadataDisclosure > pre {
+  max-height: 260px;
+  margin: 0 8px 8px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+}
+.versionChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 7px;
+}
+.versionChoice {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.versionChoice[aria-pressed="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.versionChoice span,.versionChoice small {
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 10px;
+}
+.graphLinks { display: grid; gap: 14px; }
+.graphLinkSection { min-width: 0; }
+.graphLinkList {
+  display: grid;
+  gap: 7px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.graphLinkList li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+}
+.graphLinkList button {
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-module-platform);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.graphLinkList button:first-child { display: grid; gap: 2px; }
+.graphLinkList button span,.graphLinkList button small { overflow-wrap: anywhere; }
+.graphLinkList button small { color: var(--dsw-alias-label-secondary); }
+.graphLinkList button:hover,.graphLinkList button:focus-visible { border-color: var(--dsw-alias-brand-primary); }
+.graphSavedViews {
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+}
+.graphSavedViews > summary { min-height: 34px; padding: 8px 10px; cursor: pointer; }
+.graphSavedViews > [role="status"] { padding: 0 10px 9px; overflow-wrap: anywhere; }
+.graphSavedViewControls { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 10px 10px; }
+.graphSavedViewControls input,.graphSavedViewControls select {
+  box-sizing: border-box;
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 7px 9px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 7px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  font: inherit;
+}
+.root { min-width: 0; max-width: 100%; overflow: hidden; }
+.body { overflow-x: hidden; }
+.stack,.graphSwitchRow,.graphUtilityBar,.graphUtilityActions { min-width: 0; max-width: 100%; }
+.graph { max-width: 100%; }
+.graph svg { min-width: 0 !important; max-width: 100%; }
+.nodeTouchTarget { fill: transparent !important; stroke: none !important; pointer-events: all; transform: none !important; }
+
+@media (max-width: 680px), (pointer: coarse) {
+  .tab,.graphViewSwitch button,.graphUtilityActions button,.graphZoom button,
+  .graphSavedViewControls button,.graphLinkList button,.versionChoice,
+  .graphDrawerClose,.metadataDisclosure summary,.graphSavedViews > summary {
+    min-height: 44px !important;
+  }
+  .graphDrawerClose { width: 44px !important; min-width: 44px !important; flex-basis: 44px !important; }
+  .toolbar input,.toolbar select,.field input,.field select,.graphSavedViewControls input,.graphSavedViewControls select { min-height: 44px; }
+  .graphLinkList li { grid-template-columns: minmax(0, 1fr); }
+  .graphLinkList button { width: 100%; }
+  .graphSavedViewControls > * { flex: 1 1 100%; width: 100%; }
+}
+@media (max-width: 480px) {
+  .versionChoices { grid-template-columns: minmax(0, 1fr); }
+  .graphSwitchRow { align-items: stretch; flex-direction: column; }
+  .graphViewSwitch { width: 100%; }
+  .graphViewSwitch button { flex: 1 1 auto; }
+  .graphDrawer { width: calc(100% - 8px); }
+  .graphDrawerBody { padding: 12px; }
+}
+@media (max-height: 620px) {
+  .detailDialog { max-height: calc(100dvh - 24px); overflow: auto; }
+  .graph,.graphGridOverview .graph { height: min(420px, 72dvh); min-height: 280px; }
+  .graph > svg:first-of-type { height: 100%; min-height: 280px; }
+  .graphDrawerBody { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+}

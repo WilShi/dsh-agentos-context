@@ -19,6 +19,49 @@ export function composeEvidenceAnswer(hits, options = {}) {
   };
 }
 
+function matchBoundedLiteral(source, phrase, forbidden, { version = false, dotVersion = false } = {}) {
+  if (!phrase || source.length > 131072 || phrase.length > 32768 || phrase.length > source.length) return false
+  for (let offset = 0, attempts = 0; attempts < 64; attempts++) {
+    const index = source.indexOf(phrase, offset)
+    if (index < 0) return false
+    const before = source[index - 1]
+    if (index === 0 || !forbidden.test(before)) {
+      let end = index + phrase.length
+      if (version) while (/\d/u.test(source[end] ?? '')) end++
+      const after = source[end]
+      const dotSuffix = dotVersion && after === '.' && /\d/u.test(source[end + 1] ?? '')
+      if ((after === undefined || !forbidden.test(after)) && !dotSuffix) return true
+    }
+    offset = index + 1
+  }
+  return false
+}
+
+function programmingAnswerMatch(answerText, expectedText) {
+  const answer = String(answerText ?? '').toLowerCase(), expected = String(expectedText ?? '').trim().toLowerCase()
+  const symbol = expected.match(/^([a-z_][a-z0-9_]*(?:\+{2}|#))(\d*)$/u)
+  if (symbol) return matchBoundedLiteral(answer, expected, /[A-Za-z0-9_+#-]/u, { version: !symbol[2], dotVersion: true })
+  if (/^[a-z_][a-z0-9_]*$/u.test(expected)) return matchBoundedLiteral(answer, expected, expected === 'c' ? /[A-Za-z0-9_+#-]/u : /[A-Za-z0-9_+#]/u)
+  return null
+}
+
+function expectedAnswerMatches(answerText, expectedText) {
+  const answer = normalized(answerText), expected = normalized(expectedText)
+  const programmingMatch = programmingAnswerMatch(answerText, expectedText)
+  if (programmingMatch !== null) return programmingMatch
+  if (answer.includes(expected)) return true
+  const hasDate = /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/u.test(expectedText) || /\b[A-Za-z]+\s+\d{1,2},?\s+\d{4}\b/u.test(expectedText)
+  if (!hasDate) return false
+  const compactDate = value => normalized(value).replace(/[,\u2013\u2014]/gu, ' ').replace(/\s+/gu, ' ').trim()
+  const variants = [expectedText.replace(/\b(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\b/u, '$2 $1 $3'), expectedText.replace(/\b([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\b/u, '$2 $1 $3')]
+  return variants.some(variant => variant !== expectedText && compactDate(answerText).includes(compactDate(variant)))
+}
+
+function includesBoundedPhrase(source, phrase) {
+  if (!phrase || source.length > 131072 || phrase.length > 32768) return false
+  return matchBoundedLiteral(source, phrase, /[A-Za-z0-9_]/u)
+}
+
 export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, expectedAnswer, tokenBudget = 1600 }) {
   const answerText = String(answer ?? '');
   const sentences = answerText.split(/[\n。！？.!?]+/u).map(value => value.trim()).filter(Boolean);
@@ -29,11 +72,20 @@ export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, e
     const sourceText = typeof source === 'string' ? source : source?.metadata?.contextText ?? (source?.metadata?.sourceHeader ? source.metadata.sourceHeader + '\n' : '') + (source?.source?.content ?? source?.content ?? source?.quote);
     if (sourceText && normalized(sourceText).includes(normalized(citation.quote))) supportedCitations++;
   }
-  const supports = sentence => citations.some(citation => {
+  const supportCache = new Map()
+  const supports = sentence => {
+    if (supportCache.has(sentence)) return supportCache.get(sentence)
+    const result = citations.some(citation => {
     const source = sourceById.get(citation.id) ?? sourceById.get(citation.sourceId);
     const sourceText = typeof source === 'string' ? source : source?.metadata?.contextText ?? (source?.metadata?.sourceHeader ? source.metadata.sourceHeader + '\n' : '') + (source?.source?.content ?? source?.content ?? source?.quote);
-    return sourceText && normalized(sourceText).includes(normalized(sentence));
-  });
+    const normalizedSentence = normalized(sentence)
+    const withoutLeadingArticle = normalized(sentence.replace(/^(?:a|an|the)\s+/iu, ''))
+    const normalizedSource = normalized(sourceText)
+    return sourceText && (includesBoundedPhrase(normalizedSource, normalizedSentence) || (withoutLeadingArticle !== normalizedSentence && includesBoundedPhrase(normalizedSource, withoutLeadingArticle)));
+    })
+    supportCache.set(sentence, result)
+    return result
+  }
   const claims = sentences.flatMap(sentence => {
     if (supports(sentence)) return [sentence];
     const parts = [];
@@ -51,7 +103,7 @@ export function evaluateAnswerEvidence({ answer, citations = [], sources = {}, e
   });
   const supportedSentences = claims.filter(supports);
   const expected = Array.isArray(expectedAnswer) ? expectedAnswer : expectedAnswer ? [expectedAnswer] : [];
-  const answerAccuracy = expected.length ? (expected.some(value => normalized(answerText).includes(normalized(value))) ? 1 : 0) : null;
+  const answerAccuracy = expected.length ? (expected.some(value => expectedAnswerMatches(answerText, value)) ? 1 : 0) : null;
   return {
     answerAccuracy,
     citationSupportRate: citations.length ? supportedCitations / citations.length : 0,

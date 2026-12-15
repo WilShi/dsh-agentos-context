@@ -6,6 +6,7 @@
  * revision-fenced mutate 保存，高级字段提供独立保存/重置。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection/client'
 import { Button } from './ui-primitives.tsx'
 /**
  * Structural subset of `@deepseek-ai/dsh-client-ui-settings/client`.
@@ -30,6 +31,8 @@ import type { ModelsResult, OcApi, VerifyKeyResult } from './api.ts'
 import type { ContextApi } from './context-api.ts'
 import { ContextModal } from './ContextModal.tsx'
 import { ContextWorkbench } from './ContextWorkbench.tsx'
+import { OperationsConsole } from './operations-console.tsx'
+import { createOperationsConsoleApi } from './operations-api.ts'
 import { MemoryRetrievalSettings, type MemoryRetrievalSettingsHandle, type MemoryRetrievalSettingsState } from './MemoryRetrievalSettings.tsx'
 import css from './ConfigCard.module.css'
 import { t } from './i18n.ts'
@@ -55,6 +58,7 @@ export interface ConfigCardFace {
   api: OcApi
   contextApi: ContextApi
   scope: ConfigForm<AgentosContextSection>
+  rpc?: ClientConnectionRpc
   subscribeCredentialsUpdated?: ((listener: (ref: string) => void) => (() => void) | undefined) | undefined
 }
 
@@ -153,6 +157,7 @@ export function ConfigCard(props: ConfigCardFace) {
   const [credential, setCredential] = useState<{ configured: boolean; writable: boolean }>({ configured: false, writable: true })
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [workbenchOpen, setWorkbenchOpen] = useState(false)
+  const [operationsOpen, setOperationsOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [distillDraft, setDistillDraft] = useState(distillModel)
   const [embeddingDraft, setEmbeddingDraft] = useState(embeddingModel)
@@ -345,6 +350,11 @@ export function ConfigCard(props: ConfigCardFace) {
   }
 
   const closeWorkbench = () => { setWorkbenchOpen(false); queueMicrotask(() => document.getElementById('oc-open-workbench')?.focus()) }
+  const closeOperations = () => { setOperationsOpen(false); queueMicrotask(() => document.getElementById('oc-open-operations-console')?.focus()) }
+  const operationsApi = props.rpc ? createOperationsConsoleApi(props.rpc) : undefined
+  const operationsDialog = <ContextModal open={operationsOpen} onClose={closeOperations} title={t('operations.title')} headless className={css.workbenchDialog}>
+    <div className={css.workbenchDialogBody}><OperationsConsole contextApi={contextApi} operationsApi={operationsApi} onClose={closeOperations} /></div>
+  </ContextModal>
   const workbenchDialog = <ContextModal open={workbenchOpen} onClose={closeWorkbench} title={t('memoryView.workbench.title')} headless className={css.workbenchDialog}>
     <div className={css.workbenchDialogBody}><ContextWorkbench api={contextApi} onClose={closeWorkbench} /></div>
   </ContextModal>
@@ -359,9 +369,10 @@ export function ConfigCard(props: ConfigCardFace) {
           </div>
         </div>
         <p className={snapshot.status === 'loading' ? css.hint : css.error}>{snapshot.status === 'loading' ? t('config.loading') : t('config.unavailable')}</p>
-        <div className={css.managerRow}><div><span className={css.label}>{t('config.memoryManagement')}</span><p className={css.hint}>{t('config.memoryManagementHint')}</p></div><Button id="oc-open-workbench" variant="outline" onClick={() => setWorkbenchOpen(true)}>{t('config.openWorkbench')}</Button></div>
+        <div className={css.managerRow}><div><span className={css.label}>{t('config.memoryManagement')}</span><p className={css.hint}>{t('config.memoryManagementHint')}</p></div><div className={css.managerActions}><Button id="oc-open-workbench" variant="outline" onClick={() => setWorkbenchOpen(true)}>{t('config.openWorkbench')}</Button><Button id="oc-open-operations-console" variant="outline" onClick={() => setOperationsOpen(true)}>{t('operations.open')}</Button></div></div>
       </section>
       {workbenchDialog}
+      {operationsDialog}
     </>
   )
 
@@ -617,6 +628,7 @@ export function ConfigCard(props: ConfigCardFace) {
         ) : null}
       </section>
       {workbenchDialog}
+      {operationsDialog}
     </>
   )
 }

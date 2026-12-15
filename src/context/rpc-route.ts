@@ -2,6 +2,32 @@ import type {
   ConnectionFetchRoute,
   ConnectionRpcResult,
 } from '@deepseek-ai/dsh-client-connection'
+import {
+  attachRpcTransportPrincipal,
+  safeAuthorizationError,
+  verifyRpcPrincipal,
+  AuthorizationError,
+  type VerifiedPrincipal,
+} from './authorization.ts'
+
+export interface ContextRpcTransportContext {
+  request: Request
+  principal: VerifiedPrincipal | null
+  transportKind: 'http'
+}
+
+export interface ContextRpcRouteOptions {
+  authenticate?: (input: {
+    request: Request
+    endpoint: string
+    payload: unknown
+    signal: AbortSignal
+    transportContext?: unknown
+  }) => unknown | Promise<unknown>
+  principalVerifier?: ContextRpcRouteOptions['authenticate']
+  requirePrincipal?: boolean
+}
+
 interface ContextClientRequest {
   type: 'client-request'
   rpcId: string
@@ -28,6 +54,7 @@ type ContextRpcHandler = (
   endpoint: string,
   payload: unknown,
   signal: AbortSignal,
+  context?: ContextRpcTransportContext,
 ) => Promise<ConnectionRpcResult<unknown>>
 export const MAX_CONTEXT_RPC_REQUEST_BYTES = 36 * 1024 * 1024
 export const CONTEXT_RPC_PREFIX = 'agentos-context/v1/'
@@ -61,6 +88,18 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'answer/judge',
   'ops/health',
   'ops/backup',
+  'runtime/get',
+  'runtime/control',
+  'sources/list',
+  'sources/recommendations',
+  'sources/grant-directory',
+  'sources/revoke-directory',
+  'sources/grant-cloud',
+  'tasks/list',
+  'devices/list',
+  'experiments/list',
+  'decisions/list',
+  'experiments/candidate',
   'answer/evaluate',
   'memory/search',
   'memory/export',
@@ -74,6 +113,7 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'usage/policy',
   'verify-key',
   'models',
+  'models/retire',
 ] as const
 async function readBody(request: Request) {
   const declared = request.headers.get('content-length')
@@ -108,13 +148,14 @@ const response = (rpcId: string, result: ConnectionRpcResult<unknown>) =>
 export function createContextRpcRoute(
   endpoint: string,
   handler: ContextRpcHandler,
+  options: ContextRpcRouteOptions = {},
 ): ConnectionFetchRoute {
   const method = CONTEXT_RPC_PREFIX + endpoint
   return {
     path: '/api/' + method,
     methods: ['POST'],
     requestBody: 'streaming',
-    async fetch(request) {
+    async fetch(request, transportContext?: unknown) {
       if (
         request.headers
           .get('content-type')
@@ -151,9 +192,38 @@ export function createContextRpcRoute(
             details: {},
           },
         })
+      let principal: VerifiedPrincipal | null = null
+      const authenticate = options.authenticate ?? options.principalVerifier
+      if (authenticate) {
+        try {
+          principal = await verifyRpcPrincipal({
+            verifier: input => authenticate({
+              request: input.request!, endpoint: input.endpoint!, payload: input.payload, signal: input.signal!, transportContext,
+            }),
+            request,
+            endpoint,
+            payload: parsed.payload,
+            signal: request.signal,
+          })
+        } catch (error) {
+          return response(parsed.rpcId, { ok: false, error: safeAuthorizationError(error) })
+        }
+      } else if (options.requirePrincipal === true) {
+        return response(parsed.rpcId, {
+          ok: false,
+          error: safeAuthorizationError(new AuthorizationError('UNAUTHENTICATED')),
+        })
+      }
+      // The signal bridge preserves authenticated transport identity through
+      // the existing plugin callback. It never manufactures a LocalWriter lease.
+      attachRpcTransportPrincipal(request.signal, principal, 'http', request)
       return response(
         parsed.rpcId,
-        await handler(endpoint, parsed.payload, request.signal),
+        await handler(endpoint, parsed.payload, request.signal, {
+          request,
+          principal,
+          transportKind: 'http',
+        }),
       )
     },
   }

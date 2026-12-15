@@ -49,7 +49,7 @@ const cssModulesInline = {
     const { code, exports: cssExports } = transform({
       filename: fileId,
       code: source,
-      cssModules: { pattern: '[hash]_[local]' },
+      cssModules: { pattern: fileId.endsWith('operations-console.module.css') ? '[local]' : '[hash]_[local]' },
       minify: true,
     })
     const classMap: Record<string, string> = {}
@@ -74,7 +74,35 @@ export default defineConfig([
     sourcemap: true,
     outputOptions: { inlineDynamicImports: true },
     // fork 源已是编译产物；外部依赖全部外置，由宿主 node_modules 解析
-    external: [/^@melandlabs\//, 'better-sqlite3', 'sqlite-vec', /^@deepseek-ai\//, /^node:/],
+    external: [/^@melandlabs\//, 'better-sqlite3', 'sqlite-vec', /^@deepseek-ai\//, /^@modelcontextprotocol\//, 'zod', /^node:/],
+  },
+  {
+    name: ID + '/cli',
+    entry: { cli: 'src/cli.ts' },
+    outDir: 'lib',
+    format: 'esm',
+    platform: 'node',
+    target: 'es2022',
+    fixedExtension: false,
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    outputOptions: { inlineDynamicImports: true, banner: '#!/usr/bin/env node' },
+    external: [/^@melandlabs\//, 'better-sqlite3', 'sqlite-vec', /^@deepseek-ai\//, /^@modelcontextprotocol\//, 'zod', /^node:/],
+  },
+  {
+    name: ID + '/mcp',
+    entry: { mcp: 'src/mcp.ts' },
+    outDir: 'lib',
+    format: 'esm',
+    platform: 'node',
+    target: 'es2022',
+    fixedExtension: false,
+    dts: false,
+    clean: false,
+    sourcemap: true,
+    outputOptions: { inlineDynamicImports: true, banner: '#!/usr/bin/env node' },
+    external: [/^@melandlabs\//, 'better-sqlite3', 'sqlite-vec', /^@deepseek-ai\//, /^@modelcontextprotocol\//, 'zod', /^node:/],
   },
   {
     name: ID + '/client',
@@ -109,3 +137,5 @@ export default defineConfig([
     },
   }
 ])
+
+export { cssModulesInline }

@@ -78,6 +78,10 @@ export const ConfigSchema = z.object({
     captureToolOutcomes: z.boolean().default(true),
     enableInsights: z.boolean().default(true),
     enableKnowledge: z.boolean().default(true),
+    /** Authorized source definitions for local files, Web, RSS and GitHub. */
+    sources: z.array(z.any()).default([]),
+    sourceAutoStart: z.boolean().default(true),
+    sourcePollIntervalMs: z.natural().default(300000),
     /** Optional legacy tool and command aliases for old sessions; off by default. */
     legacyToolAliases: z.boolean().default(false),
     /** Embedding provider: auto/local/openai/gateway/off. */
@@ -314,6 +318,9 @@ export function resolveConfig(patchConfig) {
         captureToolOutcomes: patchConfig?.captureToolOutcomes ?? fromEnv.captureToolOutcomes ?? true,
         enableInsights: patchConfig?.enableInsights ?? fromEnv.enableInsights ?? true,
         enableKnowledge: patchConfig?.enableKnowledge ?? fromEnv.enableKnowledge ?? true,
+        sources: patchConfig?.sources ?? [],
+        sourceAutoStart: patchConfig?.sourceAutoStart ?? true,
+        sourcePollIntervalMs: patchConfig?.sourcePollIntervalMs ?? 300000,
         legacyToolAliases: patchConfig?.legacyToolAliases ?? fromEnv.legacyToolAliases ?? false,
         embeddingProvider: patchConfig?.embeddingProvider ?? fromEnv.embeddingProvider ?? "auto",
         embeddingBaseUrl: patchConfig?.embeddingBaseUrl ?? fromEnv.embeddingBaseUrl ?? "",

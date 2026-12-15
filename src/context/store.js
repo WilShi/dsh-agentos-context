@@ -5,6 +5,8 @@ import { ENTITY_TYPES, MEMORY_KINDS, MEMORY_LAYERS, DEFAULT_MEMORY_LAYER, ACTOR_
 import * as v from './validation.js';
 import { decode, revisionAt, latestRecords, resolveEntity, sourceAt, projectGraph } from './projections.js';
 import { GLOBAL_SCOPE_ID } from './scope.js';
+import { createLocalWriter } from './local-writer.js';
+import { assertSqliteLocation, AuditCapacityController } from './storage-policy.ts';
 
 const uid = kind => kind + ':' + randomUUID();
 const hash = value => createHash('sha256').update(v.canonical(value)).digest('hex');
@@ -17,13 +19,24 @@ const DEFAULT_IMPORTANCE = Object.freeze({ working: 0.35, episodic: 0.55, semant
 function optionsOf(options) {
   if (!options || Array.isArray(options) || typeof options !== 'object' || ![Object.prototype, null].includes(Object.getPrototypeOf(options))) fail('INVALID_INPUT');
   const keys = Reflect.ownKeys(options);
-  if (keys.some(key => !['dbPath', 'now'].includes(key))) fail('INVALID_INPUT');
+  if (keys.some(key => !['dbPath', 'now', 'writerId', 'incarnationId', 'leaseMs', 'leaseNow', 'coordinator', 'auditCapacity', 'auditMaxBytes', 'auditMaxEvents', 'auditSoftFraction'].includes(key))) fail('INVALID_INPUT');
   const d = Object.getOwnPropertyDescriptors(options);
   if (keys.some(key => !Object.hasOwn(d[key], 'value') || !d[key].enumerable)) fail('INVALID_INPUT');
   const dbPath = d.dbPath?.value;
   const now = d.now?.value === undefined ? Date.now : d.now.value;
-  if (typeof dbPath !== 'string' || !dbPath.trim() || typeof now !== 'function') fail('INVALID_INPUT');
-  return { dbPath, now };
+  const writerId = d.writerId?.value;
+  const incarnationId = d.incarnationId?.value;
+  const leaseMs = d.leaseMs?.value;
+  const leaseNow = d.leaseNow?.value === undefined ? Date.now : d.leaseNow.value;
+  if (typeof dbPath !== 'string' || !dbPath.trim() || typeof now !== 'function' || typeof leaseNow !== 'function') fail('INVALID_INPUT');
+  if (writerId !== undefined && (typeof writerId !== 'string' || !writerId.trim())) fail('INVALID_INPUT');
+  if (incarnationId !== undefined && (typeof incarnationId !== 'string' || !incarnationId.trim())) fail('INVALID_INPUT');
+  if (leaseMs !== undefined && (!Number.isSafeInteger(leaseMs) || leaseMs < 1)) fail('INVALID_INPUT');
+  const auditCapacity = d.auditCapacity?.value;
+  if (auditCapacity !== undefined && typeof auditCapacity.record !== 'function') fail('INVALID_INPUT');
+  for (const key of ['auditMaxBytes', 'auditMaxEvents']) if (d[key]?.value !== undefined && (!Number.isSafeInteger(d[key].value) || d[key].value < 1)) fail('INVALID_INPUT');
+  if (d.auditSoftFraction?.value !== undefined && (!(d.auditSoftFraction.value > 0) || d.auditSoftFraction.value > 1)) fail('INVALID_INPUT');
+  return { dbPath, now, writerId, incarnationId, leaseMs, leaseNow, coordinator: d.coordinator?.value, auditCapacity, auditMaxBytes: d.auditMaxBytes?.value, auditMaxEvents: d.auditMaxEvents?.value, auditSoftFraction: d.auditSoftFraction?.value };
 }
 function sourceInput(input, content) {
   const s = input === undefined ? {} : v.objectInput(input, ['content', 'kind', 'actorRole', 'complete', 'lineageId'], 'source');
@@ -46,8 +59,10 @@ function placementInput(input, previous = {}) {
 
 /** Synchronous, explicit-path sidecar. Caller identity is enforced by the service. */
 export function createContextStore(options) {
-  const { dbPath, now } = optionsOf(options);
+  const { dbPath, now, writerId, incarnationId, leaseMs, leaseNow, coordinator, auditCapacity: suppliedAuditCapacity, auditMaxBytes, auditMaxEvents, auditSoftFraction } = optionsOf(options);
+  assertSqliteLocation(dbPath, { kind: 'sqlite' });
   const db = openSqlite(dbPath);
+  const auditCapacity = suppliedAuditCapacity ?? new AuditCapacityController({ database: db, maxBytes: auditMaxBytes, maxEvents: auditMaxEvents, softFraction: auditSoftFraction, coordinator });
   const ensureScope = scopeId => {
     if (!db.get('SELECT 1 FROM ctx_scopes WHERE id=?', scopeId)) db.run('INSERT INTO ctx_scopes(id,label) VALUES (?,?)', scopeId, scopeId);
   };
@@ -65,6 +80,8 @@ export function createContextStore(options) {
   }
   function audit(scopeId, action, targetId, revision, reason, at, detail) {
     const record = { id: uid('change'), action, targetId, reason, at, revision, ...(detail && typeof detail === 'object' ? detail : {}) };
+    const auditClass = action.includes('retire') || action.includes('revoke') ? 'revocation' : action.includes('review') || action.includes('decision') ? 'decision' : action.startsWith('evidence') ? 'evidence' : 'memory';
+    auditCapacity.record({ class: auditClass, bytes: Buffer.byteLength(JSON.stringify(record)), at, inTransaction: true });
     db.run('INSERT INTO ctx_changes(id,scope_id,recorded_at,record_json) VALUES (?,?,?,?)', record.id, scopeId, at, JSON.stringify(record));
   }
   function insertSource(scopeId, input, at) {
@@ -307,6 +324,17 @@ export function createContextStore(options) {
         order: `${rank} DESC, r.recorded_at DESC, r.id`,
         orderParams: queries,
       });
+    },
+    reviseLegacyMemory(input) {
+      const data = v.objectInput(input, ['scopeId', 'id', 'expectedRevision', 'content', 'reason', 'kind', 'layer', 'importance', 'expiresAt', 'validFrom', 'validTo', 'actorRole', 'legacy']);
+      const legacy = v.objectInput(data.legacy, ['content', 'timestamp', 'metadata'], 'legacy');
+      const scopeId = v.identifier(data.scopeId, 'scopeId');
+      const id = v.identifier(data.id);
+      const { legacy: _legacy, ...revisionInput } = data;
+      if (!revisionAt(db, 'memory', scopeId, id)) {
+        methods.importLegacy({ id, scopeId, content: legacy.content, timestamp: legacy.timestamp, metadata: legacy.metadata });
+      }
+      return methods.reviseMemory({ ...revisionInput, expectedRevision: data.expectedRevision ?? 1 });
     },
     reviseMemory(input) {
       const data = v.objectInput(input, ['scopeId', 'id', 'expectedRevision', 'content', 'reason', 'kind', 'layer', 'importance', 'expiresAt', 'validFrom', 'validTo', 'actorRole']);
@@ -702,13 +730,42 @@ export function createContextStore(options) {
     getUsagePolicy(sessionId) { return policy(v.identifier(sessionId, 'sessionId')); },
   };
 
-  const writes = new Set(['saveMemory', 'importLegacy', 'reviseMemory', 'invalidateMemory', 'transitionMemory', 'reinforceMemory', 'expireMemories', 'retireMemory', 'createEntity', 'mergeEntities', 'createRelation', 'reviewRelation', 'recordUsage', 'updateUsage', 'setUsagePolicy']);
+  const writes = new Set(['saveMemory', 'importLegacy', 'reviseMemory', 'reviseLegacyMemory', 'reviewMemory', 'invalidateMemory', 'transitionMemory', 'reinforceMemory', 'expireMemories', 'retireMemory', 'createEntity', 'mergeEntities', 'createRelation', 'reviewRelation', 'recordUsage', 'updateUsage', 'setUsagePolicy']);
+  const commandTypes = {
+    saveMemory: 'memory.save', importLegacy: 'memory.import', reviseMemory: 'memory.revise', reviseLegacyMemory: 'memory.reviseLegacy',
+    reviewMemory: 'memory.review', invalidateMemory: 'memory.invalidate', transitionMemory: 'memory.transition', reinforceMemory: 'memory.reinforce',
+    expireMemories: 'maintenance.expire', retireMemory: 'memory.retire', createEntity: 'entity.create', mergeEntities: 'entity.merge',
+    createRelation: 'relation.create', reviewRelation: 'relation.review', recordUsage: 'usage.record', updateUsage: 'usage.update', setUsagePolicy: 'policy.update',
+  };
+  const commands = Object.fromEntries([...writes].map(name => [commandTypes[name], ({ payload }) => methods[name](...payload.args)]));
+  const localWriter = createLocalWriter({ database: db, commands, role: 'context', writerId, incarnationId, leaseMs, now: leaseNow, coordinator, allowedHandlerTypes: ['sync.applyRemoteBatch'] });
   const api = {};
   for (const [name, method] of Object.entries(methods)) api[name] = (...args) => {
     db.check();
-    try { return writes.has(name) ? db.transaction(() => method(...args)) : db.readTransaction(() => method(...args)); }
-    catch (error) { throw safeError(error); }
+    try {
+      if (!writes.has(name)) return db.readTransaction(() => method(...args));
+      return localWriter.enqueueSync({
+        type: commandTypes[name], scopeId: args[0]?.scopeId,
+        effect: { write: true, method: name, roles: ['context'] }, payload: { args },
+      });
+    }
+    catch (error) {
+      if (error?.code === 'INVALID_COMMAND') throw new ContextError('INVALID_INPUT');
+      throw error?.name === 'LocalWriterError' ? error : safeError(error);
+    }
   };
-  api.close = () => db.close();
+  api.localWriter = localWriter;
+  api.auditCapacity = auditCapacity;
+  api.getCommitGeneration = () => localWriter.getCommitGeneration();
+  api.listOutbox = options => localWriter.listOutbox(options);
+  api.replayDerivedEffects = (handler, options) => localWriter.replayDerivedEffects(handler, options);
+  api.recoverWriter = () => localWriter.recover();
+  api.close = () => {
+    const closing = localWriter.close();
+    const auditClosing = auditCapacity.close();
+    if (closing && typeof closing.then === 'function') return closing.then(async () => { await auditClosing; db.close(); });
+    if (auditClosing && typeof auditClosing.then === 'function') return auditClosing.then(() => db.close());
+    return db.close();
+  };
   return Object.freeze(api);
 }

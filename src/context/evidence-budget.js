@@ -1,5 +1,6 @@
 import { estimateTokens } from './observability.js';
 import { tokenize } from './retrieval.js';
+import { evaluateContentForMemory } from './content-trust.ts';
 
 function fitText(text, budget) {
   const value = String(text ?? '');
@@ -46,15 +47,19 @@ function relevantExcerpt(content, query, budget) {
 
 /** Pack ranked evidence into a hard token budget using query-relevant turns. */
 export function packEvidence(hits, { tokenBudget = 7000, query = '' } = {}) {
+  const source = hits ?? [];
+  const trusted = source.map(hit => ({ hit, trust: evaluateContentForMemory({ origin: hit.metadata?.origin ?? hit.metadata?.sourceType ?? 'source', actorRole: hit.metadata?.actorRole ?? 'source', text: hit.content }) }));
+  const filtered = trusted.filter(row => row.trust.quarantine);
+  const filteredReasons = [...new Set(filtered.map(row => row.trust.reason).filter(Boolean))];
+  const eligible = trusted.filter(row => row.trust.recallEligible).map(row => row.hit);
   if (tokenBudget <= 0) {
-    const items = hits ?? [];
-    return { items, tokens: items.reduce((sum, row) => sum + estimateTokens(row.content), 0), truncated: false };
+    const items = eligible;
+    return { items, tokens: items.reduce((sum, row) => sum + estimateTokens(row.content), 0), truncated: false, filteredCount: filtered.length, filteredReasons };
   }
   const items = [];
-  const source = hits ?? [];
   const perHitBudget = Math.max(256, Math.floor(tokenBudget / Math.max(1, Math.min(4, source.length))));
   let tokens = 0, truncated = false;
-  for (const hit of source) {
+  for (const hit of eligible) {
     if (tokens >= tokenBudget) { truncated = true; break; }
     const budget = Math.min(perHitBudget, tokenBudget - tokens);
     if (budget < 32) { truncated = true; continue; }
@@ -66,5 +71,5 @@ export function packEvidence(hits, { tokenBudget = 7000, query = '' } = {}) {
     tokens += estimateTokens(fitted.text);
     truncated ||= excerpt.truncated || fitted.truncated;
   }
-  return { items, tokens, truncated };
+  return { items, tokens, truncated, filteredCount: filtered.length, filteredReasons };
 }

@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {humanMessageRows,sessionIdentity} from './context-origin.js';
 import {containsSecret} from './secrets.js';
+import {evaluateContentForMemory} from './context/content-trust.ts';
 import {extractFallbackMemories,extractFallbackOntology} from './fallback-extractor.js';
 import {normalizeDistilledEnvelope,normalizeMemoryRecord} from './context/memory-record.js';
 export function registerCapture(ctx,backend,config,options={}){
@@ -25,6 +26,7 @@ export function registerCapture(ctx,backend,config,options={}){
     // Automatic capture never persists or forwards credential-shaped content.
     // The pattern set is conservative; a false positive only skips one capture.
     if(containsSecret(text)){warn('SECRET_REJECTED');continue;}
+    const contentTrust=evaluateContentForMemory({origin:'user',actorRole:'human',text});
     let entries=null,ontology=null,fallbackReason='';
     const localFallback=()=>extractFallbackMemories(text).map(item=>normalizeMemoryRecord({...item,distilled:false,derived:false,localFallback:true,fallbackReason},text));
     if(distiller&&config.distillOnCapture){
@@ -45,7 +47,7 @@ export function registerCapture(ctx,backend,config,options={}){
     // Distillation can echo a credential the raw-text check did not see
     // (assembled across lines). Drop such entries before they reach storage.
     const beforeSecretFilter=entries.length;
-    entries=entries.filter(entry=>!containsSecret(String(entry?.content??'')));
+    entries=entries.filter(entry=>!containsSecret(String(entry?.content??'')) && (entry.kind!=='preference'||contentTrust.preferenceEligible));
     if(!entries.length){if(beforeSecretFilter)warn('SECRET_REJECTED');continue;}
     let sourceMemoryId=null;
     for(const item of entries){

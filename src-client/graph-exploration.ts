@@ -174,3 +174,80 @@ export function nextSearchMatch(
   if (current < 0) return (direction === 1 ? ids[0] : ids[ids.length - 1]) ?? null
   return ids[(current + direction + ids.length) % ids.length] ?? null
 }
+
+export interface GraphNodeLink {
+  edge: ContextGraphEdge
+  node: ContextGraphNode
+}
+
+/**
+ * Directed link lists for the inspector. The RPC graph remains the source of
+ * truth: this helper only indexes its edges and never invents relationships.
+ */
+export function graphNodeLinks(
+  graph: Pick<ContextGraph, 'nodes' | 'edges'>,
+  nodeId: string,
+): { outgoing: GraphNodeLink[]; backlinks: GraphNodeLink[] } {
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]))
+  if (!nodes.has(nodeId)) return { outgoing: [], backlinks: [] }
+  const decorate = (edge: ContextGraphEdge, otherId: string): GraphNodeLink | null => {
+    const node = nodes.get(otherId)
+    return node ? { edge, node } : null
+  }
+  const outgoing = graph.edges
+    .filter(edge => edge.source === nodeId)
+    .map(edge => decorate(edge, edge.target))
+    .filter((link): link is GraphNodeLink => link !== null)
+  const backlinks = graph.edges
+    .filter(edge => edge.target === nodeId)
+    .map(edge => decorate(edge, edge.source))
+    .filter((link): link is GraphNodeLink => link !== null)
+  const byLabel = (left: GraphNodeLink, right: GraphNodeLink) =>
+    left.node.label.localeCompare(right.node.label) || left.edge.id.localeCompare(right.edge.id)
+  return { outgoing: outgoing.sort(byLabel), backlinks: backlinks.sort(byLabel) }
+}
+
+/** Undirected, bounded neighborhood used by the local-graph UI projection. */
+export function projectLocalGraph(
+  graph: Pick<ContextGraph, 'nodes' | 'edges'>,
+  rootId: string,
+  depth = 1,
+): Pick<ContextGraph, 'nodes' | 'edges'> {
+  const byId = new Map(graph.nodes.map(node => [node.id, node]))
+  if (!byId.has(rootId)) return { nodes: [], edges: [] }
+  const visible = new Set([rootId])
+  let frontier = new Set([rootId])
+  const boundedDepth = Math.max(0, Math.floor(depth))
+  for (let level = 0; level < boundedDepth; level += 1) {
+    const next = new Set<string>()
+    for (const edge of graph.edges) {
+      const sourceInside = frontier.has(edge.source)
+      const targetInside = frontier.has(edge.target)
+      if (!sourceInside && !targetInside) continue
+      const otherId = sourceInside ? edge.target : edge.source
+      if (byId.has(otherId) && !visible.has(otherId)) next.add(otherId)
+      if (byId.has(edge.source)) visible.add(edge.source)
+      if (byId.has(edge.target)) visible.add(edge.target)
+    }
+    if (!next.size) break
+    frontier = next
+  }
+  return {
+    nodes: graph.nodes.filter(node => visible.has(node.id)),
+    edges: graph.edges.filter(edge => visible.has(edge.source) && visible.has(edge.target)),
+  }
+}
+
+/** Compose local/global scope with the standard visual filters in one pure projection. */
+export function projectGraph(
+  graph: ContextGraph,
+  options: GraphExploreOptions & { rootId?: string; depth?: number },
+): ExploredGraph {
+  const local = options.rootId ? projectLocalGraph(graph, options.rootId, options.depth ?? 1) : graph
+  const explored = exploreGraph({ ...graph, nodes: local.nodes, edges: local.edges }, options)
+  return {
+    ...explored,
+    hiddenNodeCount: Math.max(0, graph.nodes.length - explored.nodes.length),
+    hiddenEdgeCount: Math.max(0, graph.edges.length - explored.edges.length),
+  }
+}

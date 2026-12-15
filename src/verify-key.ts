@@ -70,6 +70,7 @@ export async function verifyDraftKey(
   config: VerifyKeyConfig,
   fetcher: typeof fetch = fetch,
   caller?: AbortSignal,
+  routeEventId?: string,
 ) {
   const { apiKey } = payload(request)
   try {
@@ -78,7 +79,7 @@ export async function verifyDraftKey(
       : AbortSignal.any([caller, AbortSignal.timeout(config.embeddingTimeoutMs)])
     const response = await fetcher(gateway(config.embeddingBaseUrl, config), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, ...(routeEventId ? { 'Idempotency-Key': routeEventId, 'X-Request-Id': routeEventId } : {}) },
       body: JSON.stringify({ model: config.embeddingModel, input: ['.'] }),
       signal,
       redirect: 'error',

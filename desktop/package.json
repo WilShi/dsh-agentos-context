@@ -1,0 +1,1 @@
+{"name":"agentos-context-desktop-build","version":"0.0.0","private":true,"type":"module","devDependencies":{"@electron/packager":"^19.0.0","@electron/rebuild":"^4.0.0","electron":"37.2.0"}}

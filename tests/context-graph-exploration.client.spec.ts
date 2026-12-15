@@ -7,7 +7,10 @@ import type {
 import {
   exploreGraph,
   graphNeighborhood,
+  graphNodeLinks,
   nextSearchMatch,
+  projectGraph,
+  projectLocalGraph,
   shortestGraphPath,
 } from '../src-client/graph-exploration.ts'
 
@@ -127,5 +130,42 @@ describe('context graph exploration', () => {
     expect(nextSearchMatch(ids, 'a', 1)).toBe('b')
     expect(nextSearchMatch(ids, 'a', -1)).toBe('c')
     expect(nextSearchMatch([], 'a', 1)).toBeNull()
+  })
+
+  it('computes directed outgoing links and backlinks from real edges only', () => {
+    const input = graph(
+      ['a', 'b', 'c', 'd'].map(id => ({ id, type: 'memory', label: id.toUpperCase(), scopeId: 'one' })),
+      [
+        { id: 'ba', source: 'b', target: 'a', type: 'references', quote: 'backlink evidence' },
+        { id: 'ac', source: 'a', target: 'c', type: 'mentions' },
+        { id: 'ad', source: 'a', target: 'c', type: 'mentions' },
+        { id: 'missing', source: 'a', target: 'not-in-snapshot', type: 'mentions' },
+      ],
+    )
+    const links = graphNodeLinks(input, 'a')
+    expect(links.backlinks.map(link => [link.node.id, link.edge.id])).toEqual([['b', 'ba']])
+    expect(links.outgoing.map(link => [link.node.id, link.edge.id])).toEqual([['c', 'ac'], ['c', 'ad']])
+    expect(graphNodeLinks(input, 'missing')).toEqual({ outgoing: [], backlinks: [] })
+  })
+
+  it('projects bounded local neighborhoods and composes global filters', () => {
+    const input = graph(
+      ['a', 'b', 'c', 'd'].map(id => ({ id, type: id === 'd' ? 'entity' : 'memory', label: id.toUpperCase(), scopeId: 'one' })),
+      [
+        { id: 'ab', source: 'a', target: 'b', type: 'related' },
+        { id: 'bc', source: 'b', target: 'c', type: 'related' },
+        { id: 'cd', source: 'c', target: 'd', type: 'related' },
+      ],
+    )
+    expect(projectLocalGraph(input, 'a', 1).nodes.map(node => node.id)).toEqual(['a', 'b'])
+    expect(projectLocalGraph(input, 'a', 2).nodes.map(node => node.id)).toEqual(['a', 'b', 'c'])
+    expect(projectLocalGraph(input, 'unknown', 2).nodes).toEqual([])
+    const global = projectGraph(input, { nodeTypes: new Set(['entity']) })
+    expect(global.nodes.map(node => node.id)).toEqual(['d'])
+    const local = projectGraph(input, { rootId: 'a', depth: 2, query: 'c' })
+    expect(local.matchedNodeIds).toEqual(['c'])
+    expect(local.nodes.map(node => node.id)).toEqual(['b', 'c'])
+    expect(local.hiddenNodeCount).toBe(2)
+    expect(local.hiddenEdgeCount).toBe(2)
   })
 })

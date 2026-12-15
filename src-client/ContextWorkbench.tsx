@@ -28,6 +28,7 @@ import { ALL_SCOPES_ID, withAllScopes } from './context-all-scopes.ts'
 import styles from './Context.module.css'
 import responsive from './ContextResponsive.module.css'
 import { t, type AgentosContextLocaleKey, type AgentosT } from './i18n.ts'
+import { useFocusTrap } from './use-focus-trap.ts'
 type Tab = 'memories' | 'knowledge' | 'graph' | 'review' | 'settings'
 type LifecycleFilter = 'all' | 'active' | 'candidate' | 'expired' | 'retired'
 const MEMORY_LAYERS: MemoryLayer[] = [
@@ -134,6 +135,7 @@ function MemoryManager({
     [mergeId, setMergeId] = useState(''),
     [reviewAction, setReviewAction] = useState<'confirm' | 'dispute' | 'supersede' | 'reject' | 'restore'>('confirm'),
     [supersededBy, setSupersededBy] = useState('')
+  const [selectedRevision, setSelectedRevision] = useState<number | null>(null)
   const memories = useLoad(
     api,
     'mem:' + scopeId + ':' + query + ':' + lifecycle + ':' + layerFilter,
@@ -168,6 +170,14 @@ function MemoryManager({
         : Promise.resolve([]),
   )
   const schema = useLoad(api, 'schema-relations', s => api.schema(s))
+  const detailDialogRef = useFocusTrap<HTMLElement>(!!selected && !editor, () => setSelected(null))
+  const previewMemory = selected && selectedRevision !== null
+    ? versions.data?.find(version => version.revision === selectedRevision) ?? selected
+    : selected
+  const historicalPreview = !!selected && !!previewMemory && previewMemory.revision !== selected.revision
+  useEffect(() => {
+    setSelectedRevision(null)
+  }, [selected?.scopeId, selected?.id, selected?.revision])
   useEffect(() => {
     if (
       selected &&
@@ -539,22 +549,38 @@ function MemoryManager({
             )}
           </section>
           {selected && !editor && (
-            <aside className={styles.panel + ' ' + styles.detailDialog} role="dialog" aria-modal="true" aria-label={t('memoryView.detail.title')}>
+            <aside ref={detailDialogRef} tabIndex={-1} className={styles.panel + ' ' + styles.detailDialog} role="dialog" aria-modal="true" aria-label={t('memoryView.detail.title')}>
               <div className={styles.stack}>
                 <div className={styles.between}>
                   <h3 className={styles.sectionTitle}>{t('memoryView.detail.title')}</h3>
                   <div className={styles.actions}>
-                    <Tag tone={selected.lifecycle === 'retired' ? 'neutral' : 'info'}>v{selected.revision}</Tag>
+                    <Tag tone={selected.lifecycle === 'retired' ? 'neutral' : 'info'}>v{previewMemory?.revision ?? selected.revision}</Tag>
                     <Button size="sm" variant="ghost" onClick={() => setSelected(null)} aria-label={t('aria.closeMemoryDetail')}>{t('common.close')}</Button>
                   </div>
                 </div>
-                <p>{selected.content}</p>
-                <div>
+                <section data-memory-preview data-revision={previewMemory?.revision} aria-live="polite">
+                  <h3 className={styles.sectionTitle}>{t('workbench.preview.original')}</h3>
+                  {historicalPreview && (
+                    <p className={styles.notice} role="status">
+                      {t('workbench.preview.historical', { revision: previewMemory?.revision })}
+                    </p>
+                  )}
+                  <pre className={styles.source + ' ' + styles.memoryOriginal}>{previewMemory?.content}</pre>
+                </section>
+                <section data-source-evidence>
+                  <h3 className={styles.sectionTitle}>{t('workbench.preview.evidence')}</h3>
                   <div className={styles.meta}>
-                    {sourceLabel(selected)} · {selected.source.kind}
+                    {previewMemory ? `${sourceLabel(previewMemory)} · ${previewMemory.source.kind}` : ''}
                   </div>
-                  <p className={styles.source}>{selected.source.content}</p>
-                </div>
+                  <blockquote className={styles.source}>{previewMemory?.source.content}</blockquote>
+                  <div className={styles.meta}>
+                    {t('memoryView.detail.source')} ID：{previewMemory?.sourceId}
+                  </div>
+                </section>
+                <details className={styles.metadataDisclosure}>
+                  <summary>{t('workbench.preview.metadata')}</summary>
+                  <pre className={styles.source}>{JSON.stringify(previewMemory?.metadata ?? {}, null, 2)}</pre>
+                </details>
                 <div className={styles.meta}>
                   ID：{selected.id}
                   <br />
@@ -621,7 +647,22 @@ function MemoryManager({
                   </Button>
                 </div>
                 <div>
-                  <h3 className={styles.sectionTitle}>{t('memoryView.detail.version')}</h3>
+                  <div className={styles.between}>
+                    <h3 className={styles.sectionTitle}>{t('memoryView.detail.version')}</h3>
+                    {versions.data?.length ? (
+                      <select
+                        aria-label={t('workbench.preview.selectRevision')}
+                        value={previewMemory?.revision ?? selected.revision}
+                        onChange={event => setSelectedRevision(Number(event.currentTarget.value))}
+                      >
+                        {versions.data.map(version => (
+                          <option value={version.revision} key={version.revision}>
+                            v{version.revision} · {formatTime(version.recordedAt)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                  </div>
                   {versions.phase === 'loading' && (
                     <div className={styles.loading}>{t('workbench.loading.versions')}</div>
                   )}
@@ -631,16 +672,21 @@ function MemoryManager({
                       <Button onClick={versions.reload}>{t('common.retry')}</Button>
                     </div>
                   )}
-                  {versions.data?.map(v => (
-                    <div className={styles.usage} key={v.revision}>
-                      <b>v{v.revision}</b> · {formatTime(v.recordedAt)}
-                      <div className={styles.snapshot}>{v.content}</div>
-                      <div className={styles.meta}>
-                        {t('workbench.versionLine', { layer: memoryLayerLabel[v.layer ?? 'semantic'] })}
-                        {Math.round((v.importance ?? 0.5) * 100)}% · {sourceLabel(v)} · {v.source.kind}
-                      </div>
-                    </div>
-                  ))}
+                  <div className={styles.versionChoices} role="group" aria-label={t('memoryView.detail.version')}>
+                    {versions.data?.map(v => (
+                      <button
+                        type="button"
+                        className={styles.versionChoice}
+                        aria-pressed={previewMemory?.revision === v.revision}
+                        onClick={() => setSelectedRevision(v.revision)}
+                        key={v.revision}
+                      >
+                        <b>v{v.revision}</b>
+                        <span>{formatTime(v.recordedAt)}</span>
+                        <small>{v.revision === selected.revision ? t('workbench.preview.current') : t('workbench.versionLine', { layer: memoryLayerLabel[v.layer ?? 'semantic'] })}</small>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </aside>

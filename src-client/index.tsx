@@ -79,6 +79,7 @@ export function apply(ctx: ClientContext): void {
           api,
           contextApi,
           scope,
+          rpc: connection.rpc,
           subscribeCredentialsUpdated: (listener: (ref: string) => void) =>
             ctx.remote.$on('credentials/reference-updated', listener),
         }),

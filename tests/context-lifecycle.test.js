@@ -50,3 +50,8 @@ test('review transitions preserve history and filter disputed and superseded cor
 test('memory review RPC is registered', () => {
   assert.equal(CONTEXT_RPC_ENDPOINTS.includes('memory/review'), true)
 })
+
+test('runtime control RPC endpoints are registered', () => {
+  assert.equal(CONTEXT_RPC_ENDPOINTS.includes('runtime/get'), true)
+  assert.equal(CONTEXT_RPC_ENDPOINTS.includes('runtime/control'), true)
+})

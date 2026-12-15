@@ -93,6 +93,35 @@ function readAsBase64(file: File, signal: AbortSignal): Promise<string> {
   })
 }
 
+function DocumentOriginalPreview({ document, chunks }: { document: ContextDocument; chunks: ContextDocumentChunk[] }) {
+  const [chunkId, setChunkId] = useState(chunks[0]?.id ?? '')
+  const selected = chunks.find(chunk => chunk.id === chunkId) ?? chunks[0]
+  if (!selected) return <div className={styles.empty}>{t('knowledge.preview.empty')}</div>
+  return (
+    <div className={styles.stack} data-document-preview>
+      <label className={styles.field}>
+        {t('knowledge.preview.chunk')}
+        <select aria-label={t('knowledge.preview.chunk')} value={selected.id} onChange={event => setChunkId(event.currentTarget.value)}>
+          {chunks.map(chunk => <option value={chunk.id} key={chunk.id}>{t('knowledge.detail.chunkTitle', { index: chunk.chunkIndex + 1 })}</option>)}
+        </select>
+      </label>
+      <section aria-live="polite">
+        <h3 className={styles.sectionTitle}>{t('knowledge.preview.original')}</h3>
+        <pre className={styles.source + ' ' + styles.memoryOriginal} data-document-original={selected.id}>{selected.content}</pre>
+      </section>
+      <section data-source-evidence>
+        <h3 className={styles.sectionTitle}>{t('workbench.preview.evidence')}</h3>
+        <p className={styles.meta}>{document.filename} · {document.mimeType} · {selected.id}</p>
+        <p className={styles.meta}>{t('knowledge.detail.chunkTitle', { index: selected.chunkIndex + 1 })} · {document.id}</p>
+      </section>
+      <details className={styles.metadataDisclosure}>
+        <summary>{t('workbench.preview.metadata')}</summary>
+        <pre className={styles.source}>{JSON.stringify({ document: document.metadata, chunk: selected.metadata }, null, 2)}</pre>
+      </details>
+    </div>
+  )
+}
+
 export function ContextKnowledge({
   api,
   scopeId,
@@ -520,7 +549,7 @@ export function ContextKnowledge({
         footer={<Button variant="primary" onClick={()=>setDetail(null)}>{t('common.done')}</Button>}
       >
         <div className={styles.modalContent}>
-          {detail&&'hit' in detail?<><p className={styles.source}>{detail.hit.content}</p><pre className={styles.source}>{JSON.stringify(detail.hit.metadata,null,2)}</pre></>:detail&&'document' in detail?<div className={styles.stack}>{detail.chunks.map(chunk=><article key={chunk.id} className={styles.panel}><div className={styles.between}><strong>{t('knowledge.detail.chunkTitle',{index:chunk.chunkIndex+1})}</strong><span className={styles.meta}>{chunk.id}</span></div><p className={styles.source}>{chunk.content}</p></article>)}</div>:null}
+          {detail&&'hit' in detail?<><pre className={styles.source + ' ' + styles.memoryOriginal}>{detail.hit.content}</pre><details className={styles.metadataDisclosure}><summary>{t('workbench.preview.metadata')}</summary><pre className={styles.source}>{JSON.stringify(detail.hit.metadata,null,2)}</pre></details></>:detail&&'document' in detail?<DocumentOriginalPreview document={detail.document} chunks={detail.chunks}/>:null}
         </div>
       </ContextModal>
     </div>

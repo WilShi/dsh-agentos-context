@@ -1,5 +1,6 @@
 /** One authority for the new UI, compatibility tools and recall. Legacy reads never migrate data. */
 import {prepareKnowledgeDocument} from '../document-parser.js';
+import {evaluateContentForMemory,evaluateMetadataForMemory} from './content-trust.ts';
 import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
@@ -59,6 +60,7 @@ function inQueryTime(row,range){if(!range)return true;const hasValidity=Number.i
 function sessionDiversify(rows,plan){const cap=plan.multiHop?3:2,groups=new Map(),ungrouped=[];for(const row of rows){const key=row.metadata?.locomoSessionId??row.metadata?.conversationId??row.metadata?.sessionId;if(!key){ungrouped.push(row);continue;}const group=groups.get(key)??[];group.push(row);groups.set(key,group);}const score=row=>Number(row.metadata?.rankScore??row.score??0);const selected=[];for(const group of groups.values()){group.sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)));selected.push(...group.slice(0,cap));}selected.push(...ungrouped);selected.sort((a,b)=>score(b)-score(a)||String(a.id).localeCompare(String(b.id)));return selected;}
 function warnKnowledge(operation,error){
  const code=typeof error?.code==='string'?error.code:'UNKNOWN';
+ if(code==='BACKEND_DISPOSED')return;
  const message=typeof error?.message==='string'?error.message:String(error);
  console.warn(`[agentos-context] knowledge ${operation} failed (${code}): ${message}`);
 }
@@ -152,7 +154,7 @@ function graphSubset(graph,rootId,depth,limit){
  const totalEdges=graph.edges.filter(edge=>selected.has(edge.source)&&selected.has(edge.target)).length;
  return{nodes:keptNodes,edges,stats:{...graph.stats,nodeCount:keptNodes.length,edgeCount:edges.length,totalNodeCount:reachable.length,totalEdgeCount:totalEdges,truncated:!!graph.stats?.truncated||limitHit||reachable.length>keptNodes.length}};
 }
-export function createContextService({store,legacy,config={},defaultScope=()=>config.scopeId||'local:'+process.cwd(),sessions,vectorIndex,observability}){
+export function createContextService({store,legacy,config={},defaultScope=()=>config.scopeId||'local:'+process.cwd(),sessions,vectorIndex,observability,localWriter}){
  let legacyWarning=null,legacyScanWarning=null;
  // Backwards-compatible diagnostics: the legacy plain `warnings` strings stay
  // for older clients, while `warningDetails` carries a stable code (+ optional
@@ -201,8 +203,26 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  function maintain(scopeId,options={}){
   const now=Date.now(),previous=lastMaintained.get(scopeId)??0;
   if(options.force!==true&&now-previous<MAINTAIN_INTERVAL_MS)return [];
+  const expire=()=>typeof store?.expireMemories==='function'?store.expireMemories({scopeId,limit:200}):[];
+  // Store-owned writers already register maintenance.expire. An injected shared
+  // writer receives the same closed command; read paths never call a raw write.
+  const injected=localWriter&&localWriter!==store.localWriter?localWriter:null;
+  let expired;
+  try {
+   expired=injected?injected.enqueue({
+    type:'maintenance.expire',scopeId,payload:{scopeId,limit:200},
+    lease:{writerId:injected.writerId??'writer:injected',incarnationId:injected.incarnationId??null},
+    effect:{write:true,readPath:true,roles:['context'],writes:['ctx_memory_revisions','ctx_changes','ctx_writer_outbox']},
+   }):expire();
+  } catch(error) {
+   if(error?.code==='WRITER_QUEUE_BUSY')return [];
+   throw error;
+  }
+  if(expired&&typeof expired.then==='function'){
+   void expired.catch(()=>{});
+   return [];
+  }
   lastMaintained.set(scopeId,now);
-  const expired=typeof store?.expireMemories==='function'?store.expireMemories({scopeId,limit:200}):[];
   for(const row of expired){vectorIndex?.remove?.(scopeId,row.id);removeRetrieval(scopeId,row.id,row.revision);}
   return expired;
  }
@@ -279,47 +299,85 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   if(!input?.idempotencyKey||typeof store.getIdempotent!=='function')return undefined;
   return store.getIdempotent(scope(input),input.idempotencyKey);
  }
- function saveMemory(input,origin={actorRole:'unknown',kind:'record'}){
+ const writerCommandTypes={saveMemory:'memory.save',reviseMemory:'memory.revise',reviseLegacyMemory:'memory.reviseLegacy',reviewMemory:'memory.review',invalidateMemory:'memory.invalidate',transitionMemory:'memory.transition',reinforceMemory:'memory.reinforce',retireMemory:'memory.retire',createEntity:'entity.create',mergeEntities:'entity.merge',createRelation:'relation.create',reviewRelation:'relation.review',setUsagePolicy:'policy.update',recordUsage:'usage.record',updateUsage:'usage.update',importLegacy:'memory.import'};
+ async function storeWrite(method,args){
+  try{return store[method](...args);}
+  catch(error){
+   if(error?.code!=='WRITER_QUEUE_BUSY'||typeof store.localWriter?.executeAsync!=='function')throw error;
+   const type=writerCommandTypes[method],handler=store.localWriter.registrations?.get(type);
+   if(typeof handler!=='function')throw error;
+   return store.localWriter.start({
+    command:{type,scopeId:args[0]?.scopeId,effect:{write:true,method,roles:['context']},payload:{args}},
+    registration:{prepare:async()=>undefined,commit:({payload})=>handler({payload})},syncOnly:false,async:true,
+   });
+  }
+ }
+ function assertMemoryContent(content,origin='source',actorRole='unknown'){
+  const trust=evaluateContentForMemory({origin,actorRole,text:content});
+  if(trust.secret)throw fail('SECRET_REJECTED','content');
+  if(trust.injection)throw fail('PROMPT_INJECTION','instruction-like content is quarantined');
+ }
+ function assertMetadataContent(metadata) {
+  const trust = evaluateMetadataForMemory(metadata)
+  if (trust.secret) throw fail('SECRET_REJECTED', 'metadata')
+  if (trust.injection) throw fail('PROMPT_INJECTION', 'metadata')
+ }
+ function saveMemoryCommand(input,origin={actorRole:'unknown',kind:'record'}){
    const scopeId=scope(input);if(typeof input.content!=='string'||!input.content.trim())throw fail('INVALID_INPUT','记忆内容为空');
    const sourceContent=typeof origin.sourceContent==='string'?origin.sourceContent:input.content;
-   // Explicit saves are rejected too: a credential written into the sidecar is
-   // replayed into later prompts through recall. Callers must redact first.
    if(containsSecret(input.content)||containsSecret(sourceContent))throw fail('SECRET_REJECTED','content');
+   assertMemoryContent(input.content,origin.kind??'source',origin.actorRole??'unknown');
+   assertMemoryContent(sourceContent,origin.kind??'source',origin.actorRole??'unknown');
+   assertMetadataContent(input.metadata);
   const requestedLayer=config.memoryLayeringEnabled===false?'semantic':origin.layer??input.layer??'semantic';
   const defaultImportance={working:.35,episodic:.55,semantic:.7,procedural:.8}[requestedLayer]??.7;
   const defaultExpiry=layerExpiry(requestedLayer);
-  const placement={
-   layer:requestedLayer,
-   importance:origin.importance??input.importance??defaultImportance,
-   expiresAt:origin.expiresAt!==undefined?origin.expiresAt:input.expiresAt!==undefined?input.expiresAt:defaultExpiry,
-   ...(origin.lifecycle!==undefined?{lifecycle:origin.lifecycle}:{}),
-  };
-  const saved=store.saveMemory({...withoutTransportFields(input),scopeId,content:input.content,kind:KINDS.has(input.kind)?input.kind:'note',...placement,metadata:cleanMetadata(input.metadata??{}),source:{content:sourceContent,kind:origin.kind??'record',actorRole:origin.sourceActorRole??origin.actorRole??'unknown',complete:origin.complete!==false,...(typeof origin.lineageId==='string'?{lineageId:origin.lineageId}:{})},...(input.idempotencyKey?{idempotencyKey:input.idempotencyKey}:{}),...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{})});
-  vectorIndex?.enqueue?.(saved);updateRetrieval(scopeId,saved);return saved;
+  const placement={layer:requestedLayer,importance:origin.importance??input.importance??defaultImportance,expiresAt:origin.expiresAt!==undefined?origin.expiresAt:input.expiresAt!==undefined?input.expiresAt:defaultExpiry,...(origin.lifecycle!==undefined?{lifecycle:origin.lifecycle}:{})};
+  return {scopeId,command:{...withoutTransportFields(input),scopeId,content:input.content,kind:KINDS.has(input.kind)?input.kind:'note',...placement,metadata:cleanMetadata(input.metadata??{}),source:{content:sourceContent,kind:origin.kind??'record',actorRole:origin.sourceActorRole??origin.actorRole??'unknown',complete:origin.complete!==false,...(typeof origin.lineageId==='string'?{lineageId:origin.lineageId}:{})},...(input.idempotencyKey?{idempotencyKey:input.idempotencyKey}:{}),...(input.validFrom!==undefined?{validFrom:input.validFrom}:{}),...(input.validTo!==undefined?{validTo:input.validTo}:{}),...(Array.isArray(input.entityIds)?{entityIds:input.entityIds}:{})}};
+ }
+ function finishSavedMemory(scopeId,saved){vectorIndex?.enqueue?.(saved);updateRetrieval(scopeId,saved);return saved;}
+ function saveMemory(input,origin={actorRole:'unknown',kind:'record'}){const {scopeId,command}=saveMemoryCommand(input,origin);return finishSavedMemory(scopeId,store.saveMemory(command));}
+ async function saveMemoryAsync(input,origin={actorRole:'unknown',kind:'record'}){
+  try{return saveMemory(input,origin);}
+  catch(error){if(error?.code!=='WRITER_QUEUE_BUSY')throw error;const {scopeId,command}=saveMemoryCommand(input,origin);return finishSavedMemory(scopeId,await storeWrite('saveMemory',[command]));}
  }
  async function reviseMemory(input,opts){
-  if(typeof input.content==='string'&&containsSecret(input.content))throw fail('SECRET_REJECTED','content');
-  const previous=await ensureMutable(input,opts);throwIfAborted(opts);const result=store.reviseMemory({...placementDefaults(withoutTransportFields(input),previous),scopeId:scope(input),actorRole:opts?.actorRole??'unknown'});vectorIndex?.enqueue?.(result);updateRetrieval(scope(input),result);return result;}
+  throwIfAborted(opts);const scopeId=scope(input);
+  assertMemoryContent(input.content,'user',opts?.actorRole??'unknown');
+  let previous=store.getMemory(scopeId,input.id),legacyPrevious;
+  if(!previous){
+   legacyPrevious=await legacyGet(scopeId,input.id,opts);throwIfAborted(opts);
+   if(!legacyPrevious)throw fail('NOT_FOUND','没有可访问的记忆');
+   previous=store.getMemory(scopeId,input.id)??legacyPrevious;
+  }
+  const revision={...placementDefaults(withoutTransportFields(input),previous),scopeId,expectedRevision:input.expectedRevision??previous.revision,actorRole:opts?.actorRole??'unknown'};
+  // Legacy import and revision are one closed batch command. A revision failure
+  // rolls back the import instead of leaving a half-migrated deprecated record.
+  const useLegacy=!store.getMemory(scopeId,input.id)&&legacyPrevious;
+  const result=await storeWrite(useLegacy?'reviseLegacyMemory':'reviseMemory',[useLegacy?{...revision,legacy:{content:legacyPrevious.content,timestamp:legacyPrevious.recordedAt,metadata:legacyPrevious.metadata}}:revision]);
+  vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);return result;
+ }
  async function invalidateMemory(input,opts){
   const previous=await ensureMutable(input,opts);throwIfAborted(opts);
   const scopeId=scope(input);
-  const result=store.invalidateMemory({scopeId,id:input.id,expectedRevision:input.expectedRevision??previous.revision,validFrom:input.validFrom,validTo:input.validTo??Date.now(),actorRole:opts?.actorRole??'unknown',reason:input.reason});
+  const result=await storeWrite('invalidateMemory',[{scopeId,id:input.id,expectedRevision:input.expectedRevision??previous.revision,validFrom:input.validFrom,validTo:input.validTo??Date.now(),actorRole:opts?.actorRole??'unknown',reason:input.reason}]);
   vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);return result;
  }
- async function transitionMemory(input,opts){const previous=await ensureMutable(input,opts);throwIfAborted(opts);const result=store.transitionMemory({...placementDefaults(withoutTransportFields(input),previous),scopeId:scope(input)});vectorIndex?.enqueue?.(result);updateRetrieval(scope(input),result);return result;}
+ async function transitionMemory(input,opts){const previous=await ensureMutable(input,opts);throwIfAborted(opts);const result=await storeWrite('transitionMemory',[{...placementDefaults(withoutTransportFields(input),previous),scopeId:scope(input)}]);vectorIndex?.enqueue?.(result);updateRetrieval(scope(input),result);return result;}
  async function reviewMemory(input,opts){
   const scopeId=scope(input);await ensureMutable(input,opts);throwIfAborted(opts);
-  const result=store.reviewMemory({...withoutTransportFields(input),scopeId});
+  const result=await storeWrite('reviewMemory',[{...withoutTransportFields(input),scopeId}]);
   if(result.lifecycle==='retired'){vectorIndex?.remove?.(scopeId,result.id);removeRetrieval(scopeId,result.id,result.revision);}else{vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);}
   return {...result,state:memoryState(result)};
  }
  async function reinforceMemory(input,origin={},opts){
   if(typeof origin.sourceContent==='string'&&containsSecret(origin.sourceContent))throw fail('SECRET_REJECTED','source.content');
+  if(typeof origin.sourceContent==='string')assertMemoryContent(origin.sourceContent,origin.kind??'import',origin.actorRole??'unknown');
   await ensureMutable(input,opts);throwIfAborted(opts);const scopeId=scope(input),previous=store.getMemory(scopeId,input.id);
-  const result=store.reinforceMemory({...withoutTransportFields(input),scopeId,expectedRevision:input.expectedRevision??previous.revision,source:{content:origin.sourceContent??input.content??previous.content,kind:origin.kind??'repeated-observation',actorRole:origin.sourceActorRole??origin.actorRole??'unknown',complete:origin.complete!==false,...(typeof origin.lineageId==='string'?{lineageId:origin.lineageId}:{})}});
+  const result=await storeWrite('reinforceMemory',[{...withoutTransportFields(input),scopeId,expectedRevision:input.expectedRevision??previous.revision,source:{content:origin.sourceContent??input.content??previous.content,kind:origin.kind??'repeated-observation',actorRole:origin.sourceActorRole??origin.actorRole??'unknown',complete:origin.complete!==false,...(typeof origin.lineageId==='string'?{lineageId:origin.lineageId}:{})}}]);
   vectorIndex?.enqueue?.(result);updateRetrieval(scopeId,result);return result;
  }
- async function retireMemory(input,opts){await ensureMutable(input,opts);throwIfAborted(opts);const scopeId=scope(input),result=store.retireMemory({...withoutTransportFields(input),scopeId});vectorIndex?.remove?.(scopeId,result.id);removeRetrieval(scopeId,result.id,result.revision);return result;}
+ async function retireMemory(input,opts){await ensureMutable(input,opts);throwIfAborted(opts);const scopeId=scope(input),result=await storeWrite('retireMemory',[{...withoutTransportFields(input),scopeId}]);vectorIndex?.remove?.(scopeId,result.id);removeRetrieval(scopeId,result.id,result.revision);return result;}
  async function search(input,opts){
   const searchStartedAt=Date.now();
   const scopeId=scope(input),query=typeof input.query==='string'?input.query.trim():'';if(!query)return [];
@@ -415,8 +473,11 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
  function importPlan(input){
   const scopeId=scope(input),parsed=parseMemoryImport(input.content,{maxItems:input.maxItems??5000});
   const existing=typeof store.listRetrievalMemories==='function'?store.listRetrievalMemories({scopeId,limit:20000}):store.listMemories({scopeId,lifecycle:'active',limit:500});
-  const actions=planImport(parsed.records,existing,{strategy:input.strategy??'skip'});
-  return{scopeId,parsed,actions};
+  const rejected=[],safeRecords=[];
+  for(const record of parsed.records){const trust=evaluateContentForMemory({origin:'import',actorRole:'unknown',text:record.content});const metadataTrust=evaluateMetadataForMemory(record.metadata);if(trust.quarantine||metadataTrust.quarantine)rejected.push({index:record.index,code:(trust.reason??metadataTrust.reason)==='PROMPT_INJECTION'?'PROMPT_INJECTION':'SECRET_REJECTED'});else safeRecords.push(record);}
+  const safeParsed={...parsed,records:safeRecords,errors:[...(parsed.errors??[]),...rejected]};
+  const actions=planImport(safeRecords,existing,{strategy:input.strategy??'skip'});
+  return{scopeId,parsed:safeParsed,actions};
  }
  async function importMemory(input,opts={}){
   const {scopeId,parsed,actions}=importPlan(input);
@@ -432,7 +493,7 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
     if(action.action==='revise'){
      await reviseMemory({scopeId,id:action.existingId,expectedRevision:action.expectedRevision,content:record.content,kind:record.kind,layer:record.layer,importance:record.importance,expiresAt:record.expiresAt,validFrom:record.validFrom,validTo:record.validTo,reason:'Import revised memory.'},opts);counts.revise++;continue;
     }
-    const saved=saveMemory({scopeId,content:record.content,kind:record.kind,layer:record.layer,importance:record.importance,expiresAt:record.expiresAt,validFrom:record.validFrom,validTo:record.validTo,lifecycle:record.lifecycle==='candidate'?'candidate':'active',metadata:record.metadata},{actorRole:'unknown',sourceActorRole:'unknown',kind:'import',sourceContent:record.source?.content??record.content,complete:record.source?.complete!==false,lifecycle:record.lifecycle==='candidate'?'candidate':'active'});counts.save++;
+    const saved=await saveMemoryAsync({scopeId,content:record.content,kind:record.kind,layer:record.layer,importance:record.importance,expiresAt:record.expiresAt,validFrom:record.validFrom,validTo:record.validTo,lifecycle:record.lifecycle==='candidate'?'candidate':'active',metadata:record.metadata},{actorRole:'unknown',sourceActorRole:'unknown',kind:'import',sourceContent:record.source?.content??record.content,complete:record.source?.complete!==false,lifecycle:record.lifecycle==='candidate'?'candidate':'active'});counts.save++;
     if(record.lifecycle==='retired')await retireMemory({scopeId,id:saved.id,expectedRevision:saved.revision,reason:'Imported retired state.'},opts);
    }catch(error){counts.error++;errors.push({index:action.index,code:error?.code??'IMPORT_FAILED'});}
   }
@@ -601,7 +662,7 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   }
   return{entities,relations};
  }
-  const service={store,scope,getMemory,listMemories,getIdempotent,saveMemory,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,reviewMemory,search,prewarm,maintain,
+  const service={store,scope,getMemory,listMemories,getIdempotent,saveMemory,saveMemoryAsync,reviseMemory,invalidateMemory,transitionMemory,reinforceMemory,retireMemory,reviewMemory,search,prewarm,maintain,
   warnings:()=>[legacyWarning,legacyScanWarning].filter(Boolean),
   warningDetails:()=>[...warningDetails.values()],
    async listScopes(){const map=new Map(store.listScopes().map(x=>[x.id,{...x}]));const fallback=safeScope(defaultScope());if(!map.has(fallback))map.set(fallback,{id:fallback,label:fallback,count:0});if(!config.scopeId&&!map.has(GLOBAL_SCOPE_ID))map.set(GLOBAL_SCOPE_ID,{id:GLOBAL_SCOPE_ID,label:'全局记忆',count:0});for(const row of await scanLegacy()){const id=scopeOf(row);if(config.scopeId&&id!==config.scopeId)continue;if(typeof row.id==='string'&&store.getMemory(id,row.id))continue;const current=map.get(id)??{id,label:id==='legacy:unknown'?'旧记忆（范围未记录）':id===GLOBAL_SCOPE_ID?'全局记忆':id,count:0};current.count++;map.set(id,current);}if(typeof legacy?.listKnowledgeScopes==='function'){try{for(const row of await legacy.listKnowledgeScopes({},{})){if(!row||typeof row.id!=='string'||!row.id||(config.scopeId&&row.id!==config.scopeId))continue;const current=map.get(row.id)??{id:row.id,label:row.id,count:0};current.knowledgeCount=Number.isSafeInteger(row.count)?row.count:0;current.knowledgeChunks=Number.isSafeInteger(row.chunks)?row.chunks:0;map.set(row.id,current);}}catch(error){warnKnowledge('scopes',error);}}const global=map.get(GLOBAL_SCOPE_ID);if(global)global.label='全局记忆';return [...map.values()];},
