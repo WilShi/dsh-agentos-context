@@ -32,7 +32,7 @@ test('production G1 backup restores searchable data and the complete tombstone l
   let restoredStore, restoredKnowledge
   async function rpc(method, payload = {}) {
     const route = routes.find(item => item.path.endsWith('/' + method))
-    const response = await route.fetch(new Request('http://127.0.0.1' + route.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'recovery-' + randomUUID(), method: 'agentos-context/v1/' + method, payload }) }))
+    const response = await route.fetch(new Request('http://127.0.0.1' + route.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'recovery-' + randomUUID(), method: 'agentos-context/v1/' + method, payload }) }), { peer: { principal: { kind: 'owner' } } })
     const envelope = await response.json()
     assert.equal(envelope.result.ok, true, JSON.stringify(envelope.result.error))
     return envelope.result.value

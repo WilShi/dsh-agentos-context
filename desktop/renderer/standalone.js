@@ -7556,7 +7556,7 @@ function createOperationsConsoleApi(rpc, options = {}) {
 		candidateOperation: (input, signal) => call("experiments/candidate", input, signal, WRITE_TIMEOUT_MS$1),
 		controlRuntime: (input, signal) => call("runtime/control", input, signal, WRITE_TIMEOUT_MS$1),
 		health: (signal) => call("ops/health", {}, signal),
-		backup: (signal) => call("ops/backup", {}, signal, WRITE_TIMEOUT_MS$1),
+		backup: options.backup ?? ((signal) => call("ops/backup", {}, signal, WRITE_TIMEOUT_MS$1)),
 		models: (signal) => call("models", {}, signal),
 		retireProvider: (input, signal) => call("models/retire", input, signal, WRITE_TIMEOUT_MS$1),
 		evaluate: (input, signal) => call("answer/evaluate", input, signal, EVALUATION_TIMEOUT_MS)
@@ -16762,7 +16762,7 @@ var Matrix4 = class Matrix4 {
 	/**
 	* Creates a perspective projection matrix. This is used internally by
 	* {@link PerspectiveCamera#updateProjectionMatrix}.
-
+	
 	* @param {number} left - Left boundary of the viewing frustum at the near plane.
 	* @param {number} right - Right boundary of the viewing frustum at the near plane.
 	* @param {number} top - Top boundary of the viewing frustum at the near plane.
@@ -16811,7 +16811,7 @@ var Matrix4 = class Matrix4 {
 	/**
 	* Creates a orthographic projection matrix. This is used internally by
 	* {@link OrthographicCamera#updateProjectionMatrix}.
-
+	
 	* @param {number} left - Left boundary of the viewing frustum at the near plane.
 	* @param {number} right - Right boundary of the viewing frustum at the near plane.
 	* @param {number} top - Top boundary of the viewing frustum at the near plane.
@@ -54456,7 +54456,10 @@ const bridge = window.agentosDesktop;
 if (!bridge) throw new Error("DESKTOP_BRIDGE_MISSING");
 const rpc = { call: async (_base, method, payload) => bridge.rpc(method, payload) };
 const contextApi = createContextApi(rpc);
-const operationsApi = createOperationsConsoleApi(rpc, { directoryPicker: (input) => bridge.pickDirectories(input) });
+const operationsApi = createOperationsConsoleApi(rpc, {
+	directoryPicker: (input) => bridge.pickDirectories(input),
+	backup: () => bridge.backup()
+});
 const root = document.getElementById("root");
 if (!root) throw new Error("DESKTOP_ROOT_MISSING");
 (0, import_client.createRoot)(root).render(/* @__PURE__ */ (0, import_jsx_runtime.jsx)(OperationsConsole, {

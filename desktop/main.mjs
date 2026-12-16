@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { createElectronRecoverySecretStore } from './recovery-secret-store.mjs'
 import path from 'node:path'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { inspectImage } from '../lib/index.js'
 import { createLocalHost } from './local-host.mjs'
@@ -93,8 +94,10 @@ app.whenReady().then(async () => {
     setTimeout(() => { console.error('[desktop] smoke-watchdog'); app.exit(2) }, timeoutMs)
   }
   if (smoke) console.error('[desktop] host-start')
+  const dataDir = process.env.AGENTOS_DESKTOP_DATA_DIR ?? path.join(app.getPath('userData'), 'context')
   host = await createLocalHost({
-    dataDir: process.env.AGENTOS_DESKTOP_DATA_DIR ?? path.join(app.getPath('userData'), 'context'),
+    dataDir,
+    recoverySecretStore: createElectronRecoverySecretStore({ directory: path.join(dataDir, 'security') }),
     homeDirectory: process.env.AGENTOS_RECOMMENDED_HOME,
     directoryPicker: async ({ directoryIds }) => {
       if (process.env.AGENTOS_DIRECTORY_PICKER_FIXTURE) return { paths: process.env.AGENTOS_DIRECTORY_PICKER_FIXTURE.split(path.delimiter), bookmarks: null }
@@ -109,6 +112,19 @@ app.whenReady().then(async () => {
     if (!input || typeof input.method !== 'string') throw new Error('INVALID_RPC_INPUT')
     if (!isRendererRpcMethodAllowed(input.method)) throw new Error('RPC_METHOD_FORBIDDEN')
     return host.rpc(input.method, input.payload ?? {})
+  })
+  ipcMain.handle('agentos-context:ops-backup', async (event, input) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('BACKUP_SENDER_FORBIDDEN')
+    const result = await host.rpc('ops/backup', input ?? {})
+    if (!result?.ok) throw Object.assign(new Error('Backup failed'), { code: result?.error?.code ?? 'BACKUP_FAILED' })
+    let target = process.env.AGENTOS_DESKTOP_BACKUP_PATH
+    if (!target) {
+      const selection = await dialog.showSaveDialog(mainWindow, { title: '保存恢复备份', defaultPath: path.join(app.getPath('documents'), 'agentos-recovery.json') })
+      target = selection.filePath
+    }
+    if (!target) return { ok: false, cancelled: true }
+    await writeFile(target, JSON.stringify(result.value ?? result, null, 2), { mode: 0o600 })
+    return { ok: true, path: target }
   })
   ipcMain.handle('agentos-directory:pick', async (event, input) => {
     if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('DIRECTORY_PICKER_SENDER_FORBIDDEN')

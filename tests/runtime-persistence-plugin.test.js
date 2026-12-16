@@ -32,7 +32,8 @@ test('runtime pause and safe stop persist through real HTTP RPC across restarts'
     const route = routes.find(row => row.path.endsWith(endpoint))
     assert.ok(route, 'missing route ' + endpoint)
     const request = new Request('http://localhost/api/agentos-context/v1/' + endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'r', method: 'agentos-context/v1/' + endpoint, payload }) })
-    const response = await route.fetch(request)
+    // Second argument simulates the DSH Connection transport after owner-peer authentication.
+    const response = await route.fetch(request, { peer: { principal: { kind: 'owner' } } })
     const body = await response.json()
     assert.equal(body.result.ok, true, JSON.stringify(body.result))
     return body.result.value

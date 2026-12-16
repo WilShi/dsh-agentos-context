@@ -14,7 +14,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
 async function dshCall(routes, method, payload) {
   const route = routes.find(item => item.path.endsWith('/' + method))
-  const response = await route.fetch(new Request('http://127.0.0.1' + route.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method: 'agentos-context/v1/' + method, payload }) }), undefined, undefined, { peer: { principal: { kind: 'owner', id: 'owner:harness-test' } } })
+  const response = await route.fetch(new Request('http://127.0.0.1' + route.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method: 'agentos-context/v1/' + method, payload }) }), { peer: { principal: { kind: 'owner', id: 'owner:harness-test' } } })
   const envelope = await response.json()
   if (!envelope.result.ok) throw new Error(envelope.result.error?.code ?? 'DSH_CALL_FAILED')
   return envelope.result.value

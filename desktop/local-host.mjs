@@ -3,16 +3,32 @@ import path from 'node:path'
 import os from 'node:os'
 import { DirectoryGrantBroker } from './directory-grants.mjs'
 import { fileURLToPath } from 'node:url'
-import { apply, createMacOsVisionOcrProvider } from '../lib/index.js'
+import { apply, createMacOsVisionOcrProvider, RECOVERY_SECRET_CREDENTIAL_KEY, detectVolumeCaseSensitivity } from '../lib/index.js'
 
-export async function createLocalHost({ dataDir, scopeId = 'local:desktop', directoryPicker, homeDirectory, config = {}, credentials, llm } = {}) {
+export async function createLocalHost({ dataDir, scopeId = 'local:desktop', directoryPicker, homeDirectory, config = {}, credentials, llm, recoverySecretStore } = {}) {
   if (!dataDir) throw new Error('DESKTOP_DATA_DIR_REQUIRED')
   const routes = []
   const directory = path.dirname(fileURLToPath(import.meta.url))
+const IN_PROCESS_OWNER_CONTEXT = Object.freeze({ transportKind: 'in-process', peer: Object.freeze({ principal: Object.freeze({ kind: 'owner' }) }) })
   const visionBinary = process.env.AGENTOS_VISION_OCR_BIN ?? path.join(directory, 'native', process.platform === 'win32' ? 'vision-ocr.exe' : 'vision-ocr')
   const ocrProviders = { 'macos-vision': createMacOsVisionOcrProvider({ binaryPath: visionBinary }) }
   const ocrDefaultProvider = { id: 'macos-vision', kind: 'local', model: 'VNRecognizeTextRequest', version: 'system', endpoint: 'local:vision' }
-  const grantBroker = new DirectoryGrantBroker({ homeDirectory: homeDirectory ?? process.env.AGENTOS_RECOMMENDED_HOME ?? os.homedir(), picker: directoryPicker })
+  const recommendedHome = homeDirectory ?? process.env.AGENTOS_RECOMMENDED_HOME ?? os.homedir()
+  const grantBroker = new DirectoryGrantBroker({ homeDirectory: recommendedHome, caseSensitive: detectVolumeCaseSensitivity(recommendedHome), picker: directoryPicker })
+  const hostCredentials = credentials ?? { resolve: async () => undefined, describe: async () => ({ configured: false }) }
+  const scopedCredentials = recoverySecretStore ? {
+    ...hostCredentials,
+    async modifyRecord(key, updater) {
+      if (key !== RECOVERY_SECRET_CREDENTIAL_KEY) throw Object.assign(new Error('Unsupported credential key'), { code: 'CREDENTIAL_KEY_FORBIDDEN' })
+      const currentSecret = await recoverySecretStore.read()
+      const current = currentSecret === undefined ? undefined : { kind: 'grant', payload: { version: 1, secret: currentSecret } }
+      const next = await updater(current)
+      if (next === undefined) return current
+      if (next?.kind !== 'grant' || next.payload?.version !== 1 || typeof next.payload.secret !== 'string') throw Object.assign(new Error('Invalid recovery credential'), { code: 'RECOVERY_SECRET_STORE_INVALID' })
+      await recoverySecretStore.write(next.payload.secret)
+      return next
+    },
+  } : hostCredentials
   const effects = []
   const tools = []
   const commands = []
@@ -21,7 +37,7 @@ export async function createLocalHost({ dataDir, scopeId = 'local:desktop', dire
   const presentations = []
   const ctx = {
     logger: { info() {}, warn() {}, error() {} },
-    credentials: credentials ?? { resolve: async () => undefined, describe: async () => ({ configured: false }) },
+    credentials: scopedCredentials,
     tools: { register(value) { tools.push(value); return () => {} } },
     agents: {}, agentDefaultModel: {}, systemPrompt: {}, llm: llm ?? {},
     sessions: { get() { return undefined } },
@@ -38,19 +54,28 @@ export async function createLocalHost({ dataDir, scopeId = 'local:desktop', dire
   ctx.directoryGrantValidator = ({ ticketId, scopeId }) => grantBroker.consume({ ticketId, scopeId })
   ctx.ocrProviders = ocrProviders
   ctx.ocrDefaultProvider = ocrDefaultProvider
-  await apply(ctx, {
-    contextDbPath: path.join(dataDir, 'context.db'),
-    scopeId,
-    capturePrompts: false,
-    enableInsights: false,
-    enableKnowledge: true,
-    autoSummarize: false,
-    captureToolResults: false,
-    sourceAutoStart: false,
-    recallEnabled: true,
-    ontologyEnabled: true,
-    ...config,
-  })
+  // Align the plugin source registry's home with the broker's for the duration of apply only,
+  // then restore the prior env so multiple hosts in one process cannot leak home roots.
+  const previousRecommendedHome = process.env.AGENTOS_RECOMMENDED_HOME
+  process.env.AGENTOS_RECOMMENDED_HOME = recommendedHome
+  try {
+    await apply(ctx, {
+      contextDbPath: path.join(dataDir, 'context.db'),
+      scopeId,
+      capturePrompts: false,
+      enableInsights: false,
+      enableKnowledge: true,
+      autoSummarize: false,
+      captureToolResults: false,
+      sourceAutoStart: false,
+      recallEnabled: true,
+      ontologyEnabled: true,
+      ...config,
+    })
+  } finally {
+    if (previousRecommendedHome === undefined) delete process.env.AGENTOS_RECOMMENDED_HOME
+    else process.env.AGENTOS_RECOMMENDED_HOME = previousRecommendedHome
+  }
   let closed = false
   async function rpc(method, payload = {}) {
     if (closed) throw new Error('DESKTOP_HOST_CLOSED')
@@ -63,7 +88,7 @@ export async function createLocalHost({ dataDir, scopeId = 'local:desktop', dire
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method: fullMethod, payload }),
     })
-    const response = await route.fetch(request)
+    const response = await route.fetch(request, IN_PROCESS_OWNER_CONTEXT)
     const envelope = await response.json()
     if (!envelope || envelope.type !== 'server-response' || !envelope.result) throw new Error('INVALID_RPC_RESPONSE')
     return envelope.result

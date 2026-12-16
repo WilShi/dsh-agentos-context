@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { apply } from '../lib/index.js'
+if (!process.env.AGENTOS_RECOVERY_SECRET) process.env.AGENTOS_RECOVERY_SECRET = Buffer.alloc(32, 19).toString('base64url')
 
 const temp = await mkdtemp(path.join(os.tmpdir(), 'agentos-context-sources-host-'))
 const sourceDir = path.join(temp, 'authorized-source')

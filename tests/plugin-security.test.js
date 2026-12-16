@@ -43,7 +43,8 @@ async function fixture(t) {
   legacy.exec('CREATE TABLE records(id TEXT PRIMARY KEY,value TEXT NOT NULL);')
   legacy.prepare('INSERT INTO records VALUES (?,?)').run('legacy', 'before')
   legacy.close()
-  const security = await createProductionSecurity({ contextStore: context, directory: path.join(dir, 'security'), scope: SCOPE, notAfter: NOT_AFTER })
+  const recoveryStore = { value: undefined, async read() { return this.value }, async write(secret) { this.value = secret } }
+  const security = await createProductionSecurity({ contextStore: context, directory: path.join(dir, 'security'), scope: SCOPE, recoverySecretStore: recoveryStore, notAfter: NOT_AFTER })
   t.after(async () => {
     await security.close()
     await Promise.allSettled([knowledge.close(), context.close()])

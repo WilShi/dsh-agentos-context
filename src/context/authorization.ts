@@ -367,7 +367,7 @@ export const RPC_EFFECT_REGISTRY: Readonly<Record<string, EffectDescriptor>> = O
 })
 
 const NETWORK_EFFECT: Partial<Record<string, EffectTuple['external_effect']>> = {
-  'memory/distill': 'network_write', 'answer/judge': 'network_write', 'answer/evaluate': 'network_write', 'verify-key': 'network_write', 'knowledge/embedding': 'network_write',
+  'memory/distill': 'network_write', 'answer/judge': 'network_write', 'answer/evaluate': 'network_write', 'verify-key': 'network_write', 'knowledge/embedding': 'network_write', 'sources/grant-cloud': 'network_write',
 }
 
 function byteLength(value: unknown): number {

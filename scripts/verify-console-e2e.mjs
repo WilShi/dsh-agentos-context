@@ -17,7 +17,7 @@ const executable = path.join(appDir, 'AgentOS Context.app', 'Contents', 'MacOS',
 const pageErrors = [], consoleErrors = [], screenshots = []
 let application
 try {
-  application = await electron.launch({ executablePath: executable, env: { ...process.env, AGENTOS_DESKTOP_SMOKE: '', AGENTOS_DESKTOP_NAVIGATION_DEBUG: '1', AGENTOS_DESKTOP_DATA_DIR: path.join(work, 'data'), AGENTOS_RECOMMENDED_HOME: recommendedHome, AGENTOS_DIRECTORY_PICKER_FIXTURE: path.join(recommendedHome, 'Documents'), ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ELECTRON_RUN_AS_NODE: '', ELECTRON_ENABLE_LOGGING: '1' }, timeout: 120000 })
+  application = await electron.launch({ executablePath: executable, env: { ...process.env, AGENTOS_DESKTOP_SMOKE: '', AGENTOS_DESKTOP_NAVIGATION_DEBUG: '1', AGENTOS_DESKTOP_BACKUP_PATH: path.join(work, 'recovery-backup.json'), AGENTOS_DESKTOP_DATA_DIR: path.join(work, 'data'), AGENTOS_RECOMMENDED_HOME: recommendedHome, AGENTOS_DIRECTORY_PICKER_FIXTURE: path.join(recommendedHome, 'Documents'), ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ELECTRON_RUN_AS_NODE: '', ELECTRON_ENABLE_LOGGING: '1', AGENTOS_RECOVERY_SECRET: Buffer.alloc(32, 19).toString('base64url') }, timeout: 120000 })
   application.process().stderr.on('data', chunk => process.stderr.write(chunk))
   const page = await application.firstWindow()
   page.on('pageerror', error => pageErrors.push(String(error)))
@@ -118,8 +118,19 @@ try {
   await page.waitForFunction(() => typeof window.agentosDesktop?.rpc === 'function', { timeout: 5000 })
   const runtimeAfterNavigation = await page.evaluate(() => window.agentosDesktop.rpc('runtime/get', {}))
   assert.equal(runtimeAfterNavigation.ok, true)
+  const forbiddenBackup = await page.evaluate(() => window.agentosDesktop.rpc('ops/backup', {}).catch(error => String(error?.message ?? error)))
+  assert.match(forbiddenBackup, /RPC_METHOD_FORBIDDEN/)
+  const nativeBackup = await page.evaluate(() => window.agentosDesktop.backup())
+  assert.equal(nativeBackup.ok, true)
+  assert.equal(nativeBackup.path.endsWith('recovery-backup.json'), true)
+  assert.equal(Object.hasOwn(nativeBackup, 'recoverySecret'), false)
+  const { readFile: readBackupFile, stat: statBackupFile } = await import('node:fs/promises')
+  const backupStat = await statBackupFile(nativeBackup.path)
+  assert.equal(backupStat.mode & 0o777, 0o600)
+  const backupJson = JSON.parse(await readBackupFile(nativeBackup.path, 'utf8'))
+  assert.equal(typeof backupJson.recoverySecret, 'string')
   assert.deepEqual(consoleErrors.filter(text => !text.includes('favicon')), [])
-  console.log(JSON.stringify({ ok: true, navigation: 11, navigationGuard: true, design, commandPalette: true, onboarding: true, directoryGrant: true, directoryRevoke: true, directoryEvidence: true, runtimeControls: ['Paused', 'Running', 'SafeStopped', 'Running'], mobile: { width: 390, minTargetPx: 44, overflow: false, embeddedPrimary }, screenshots, consoleErrors: 0, pageErrors: 0 }))
+  console.log(JSON.stringify({ ok: true, navigation: 11, navigationGuard: true, backupRendererForbidden: true, nativeBackupPathOnly: true, design, commandPalette: true, onboarding: true, directoryGrant: true, directoryRevoke: true, directoryEvidence: true, runtimeControls: ['Paused', 'Running', 'SafeStopped', 'Running'], mobile: { width: 390, minTargetPx: 44, overflow: false, embeddedPrimary }, screenshots, consoleErrors: 0, pageErrors: 0 }))
 } finally {
   if (application) await application.close()
   await rm(work, { recursive: true, force: true })

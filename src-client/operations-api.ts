@@ -242,6 +242,7 @@ function abortError(): DOMException {
  * console capabilities are intentionally absent until the host exposes them.
  */
 export interface OperationsConsoleOptions {
+  backup?: (signal?: AbortSignal) => Promise<Record<string, unknown>>
   directoryPicker?: (input: { scopeId: string; directoryIds: string[] }, signal?: AbortSignal) => Promise<{ ticketId: string; expiresAt: number }>
 }
 export function createOperationsConsoleApi(rpc: ClientConnectionRpc, options: OperationsConsoleOptions = {}): OperationsConsoleApi {
@@ -286,7 +287,7 @@ export function createOperationsConsoleApi(rpc: ClientConnectionRpc, options: Op
     candidateOperation: (input, signal) => call<EvolutionExperiment>('experiments/candidate', input, signal, WRITE_TIMEOUT_MS),
     controlRuntime: (input, signal) => call<OperationRuntime>('runtime/control', input, signal, WRITE_TIMEOUT_MS),
     health: signal => call<OperationsHealth>('ops/health', {}, signal),
-    backup: signal => call<Record<string, unknown>>('ops/backup', {}, signal, WRITE_TIMEOUT_MS),
+    backup: options.backup ?? (signal => call<Record<string, unknown>>('ops/backup', {}, signal, WRITE_TIMEOUT_MS)),
     models: signal => call<OperationsModelsResult>('models', {}, signal),
     retireProvider: (input, signal) => call('models/retire', input, signal, WRITE_TIMEOUT_MS),
     evaluate: (input, signal) => call<OperationsEvaluationResult>('answer/evaluate', input, signal, EVALUATION_TIMEOUT_MS),

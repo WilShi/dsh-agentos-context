@@ -84,6 +84,7 @@ export class SourceRegistry {
     this.homeDirectory = options.homeDirectory ?? process.env.AGENTOS_RECOMMENDED_HOME ?? os.homedir();
     this.scheduler = options.scheduler ?? null;
     this.caseSensitive = options.caseSensitive;
+    this.unicodeInsensitive = options.unicodeInsensitive;
     this.knowledgeProjection = options.knowledgeProjection ?? null;
     this.cloudController = options.cloudController ?? new SourceCloudGrantController({ registry: this, authority: options.cloudAuthority, principal: options.cloudPrincipal });
     this.watcher = options.watcher ?? null;
@@ -100,10 +101,14 @@ export class SourceRegistry {
     ) STRICT;
     CREATE TABLE IF NOT EXISTS source_cloud_grants (
       source_id TEXT NOT NULL, content_digest TEXT NOT NULL, nonce TEXT NOT NULL,
-      created_at INTEGER NOT NULL, consumed_at INTEGER,
+      created_at INTEGER NOT NULL, consumed_at INTEGER, principal_digest TEXT,
       PRIMARY KEY(source_id,content_digest)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS source_cloud_grants_nonce ON source_cloud_grants(nonce,consumed_at);`);
+    if (this.db) {
+      const columns = this.db.all('PRAGMA table_info(source_cloud_grants)').map(row => row.name)
+      if (!columns.includes('principal_digest')) this.db.exec('ALTER TABLE source_cloud_grants ADD COLUMN principal_digest TEXT')
+    }
   }
   time() { return validTime(this.now(), undefined, 'now'); }
   attachEvidenceStore(store) { this.evidenceStore = store; }
@@ -201,14 +206,14 @@ export class SourceRegistry {
   async consumeCloudEmbedding(input) { return this.cloudController.consume(input) }
   recommendDirectories(expectedScope) {
     const scope = scopeId(expectedScope)
-    return recommendedFileDirectories({ homeDirectory: this.homeDirectory, grants: this.list({ scope }) })
+    return recommendedFileDirectories({ homeDirectory: this.homeDirectory, grants: this.list({ scope }), caseSensitive: this.caseSensitive, unicodeInsensitive: this.unicodeInsensitive })
   }
   grantRecommendedDirectory(expectedScope, directoryId) {
     const scope = scopeId(expectedScope)
     const recommendation = this.recommendDirectories(scope).items.find(item => item.id === requiredText(directoryId, 'directoryId', 64))
     if (!recommendation) fail('SOURCE_NOT_FOUND', 'The recommended directory is unavailable.')
     if (!recommendation.exists) fail('SOURCE_NOT_FOUND', 'The recommended directory does not exist.')
-    const existing = this.list({ scope }).find(item => item.type === 'file' && pathsRepresentSameTarget(item.config.root, recommendation.path, { caseSensitive: this.caseSensitive }))
+    const existing = this.list({ scope }).find(item => item.type === 'file' && pathsRepresentSameTarget(item.config.root, recommendation.path, { caseSensitive: this.caseSensitive, unicodeInsensitive: this.unicodeInsensitive }))
     if (existing?.status === 'active') return existing
     return this.register({ type: 'file', root: recommendation.path, scope, mode: 'poll', pollIntervalMs: 300_000 })
   }
@@ -283,7 +288,8 @@ export class SourceRegistry {
   }
   recoverPurges() {
     return this.list().filter(source => source.status === 'revoked' || source.status === 'deleted').map(source => {
-      this.knowledgeProjection?.revokeSource?.(source.id);
+      try { this.knowledgeProjection?.revokeSource?.(source.id); }
+      catch (error) { this.projectionRevocationError = error?.code ?? 'PROJECTION_REVOKE_FAILED'; }
       return { sourceId: source.id, ...this.purgeBestEffort(source, source.deletionReason ?? 'source authorization revoked', this.time()) };
     });
   }
@@ -311,7 +317,8 @@ export class SourceRegistry {
     }
     try { this.cloudController?.revokeSource?.(sourceId); }
     catch (error) { this.cloudRevocationError = error?.code ?? 'CLOUD_REVOKE_FAILED'; }
-    this.knowledgeProjection?.revokeSource?.(sourceId);
+    try { this.knowledgeProjection?.revokeSource?.(sourceId); }
+    catch (error) { this.projectionRevocationError = error?.code ?? 'PROJECTION_REVOKE_FAILED'; }
     this.scheduler?.cancelSource?.(sourceId, status === 'deleted' ? 'SOURCE_DELETED' : 'SOURCE_REVOKED');
     this.watcher?.unwatch?.(sourceId);
     return { ...result, ...this.purgeBestEffort(result.source, message, at) };

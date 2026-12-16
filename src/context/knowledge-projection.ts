@@ -75,6 +75,7 @@ export class KnowledgeProjection {
   private running: Promise<ProjectionResult | { error: unknown }> | null = null
   private timer: NodeJS.Timeout | null = null
   private readonly tickMs: number
+  private readonly purgeBackoff = new Map<string, { failures: number, nextAt: number }>()
 
   constructor(options: ProjectionOptions) {
     if (!options.evidenceStore || !options.knowledgeStore) throw new Error('evidenceStore and knowledgeStore are required')
@@ -209,9 +210,22 @@ export class KnowledgeProjection {
 
   async recoverPurges(): Promise<void> {
     this.evidence.registry?.recoverPurges?.()
-    for (const plan of this.evidence.listPendingPurgePlans()) {
-      try { await this.completePurgePlan(plan.id, { recovery: 'projection' }) }
-      catch (error) { this.onError?.(error) }
+    const now = this.now()
+    const pendingPlans: Array<{ id: string }> = this.evidence.listPendingPurgePlans()
+    const pendingIds = new Set(pendingPlans.map(plan => plan.id))
+    for (const id of this.purgeBackoff.keys()) if (!pendingIds.has(id)) this.purgeBackoff.delete(id)
+    for (const plan of pendingPlans) {
+      const entry = this.purgeBackoff.get(plan.id)
+      if (entry && now < entry.nextAt) continue
+      try {
+        const result = await this.completePurgePlan(plan.id, { recovery: 'projection' }) as { pending?: string[] }
+        if (Array.isArray(result?.pending) && result.pending.length) throw Object.assign(new Error('Purge plan still has pending items'), { code: 'PURGE_PENDING' })
+        this.purgeBackoff.delete(plan.id)
+      } catch (error) {
+        const failures = (entry?.failures ?? 0) + 1
+        this.purgeBackoff.set(plan.id, { failures, nextAt: now + Math.min(300_000, this.tickMs * 2 ** failures) })
+        this.onError?.(error)
+      }
     }
   }
 

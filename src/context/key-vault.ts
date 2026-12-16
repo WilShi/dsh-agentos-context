@@ -625,8 +625,9 @@ export class KeyVault {
     if (options.deviceId === undefined) fail('DEVICE_ID_REQUIRED', 'deviceId')
 
     const generatedSecret = randomBytes(32).toString('base64url')
+    const secret = recoverySecret(options.recoverySecret ?? generatedSecret)
     const kdf = newKdf()
-    const masterKey = await deriveKey(generatedSecret, kdf)
+    const masterKey = await deriveKey(secret, kdf)
     const root = generateRootKeyPair()
     const device = generateDeviceKeyPair(options.deviceId)
     const vaultId = 'vault:' + randomBytes(16).toString('base64url')
@@ -660,7 +661,7 @@ export class KeyVault {
       directory, state, masterKey, kdf, now: options.now,
       vaultBytes: encrypted, rosterBytes: publicRoster,
     })
-    return { vault, identity: cloneIdentity(state), created: true, recoverySecret: generatedSecret }
+    return { vault, identity: cloneIdentity(state), created: true, recoverySecret: secret }
   }
 
   private run<T>(operation: () => Promise<T>): Promise<T> {

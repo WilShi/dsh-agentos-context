@@ -53,15 +53,19 @@ export function inspectPathLength(value: string) {
   const characters = [...value].length
   return { characters, utf8Bytes: Buffer.byteLength(value, 'utf8'), windowsCompatible: characters <= 260 }
 }
-export function classifyPathCollision(left: string, right: string, options: { caseSensitive?: boolean } = {}) {
-  const leftNfc = left.normalize('NFC'), rightNfc = right.normalize('NFC')
+export function classifyPathCollision(left: string, right: string, options: { caseSensitive?: boolean, unicodeInsensitive?: boolean } = {}) {
   if (left === right) return 'same-path'
+  // Each dimension fails closed independently: aliases merge only with explicit proof.
   const caseSensitive = options.caseSensitive ?? true
-  if (leftNfc === rightNfc && options.caseSensitive === undefined) return 'same-path'
-  if (caseSensitive) return 'distinct'
-  if (leftNfc === rightNfc) return 'unicode-alias'
-  if (leftNfc.toLocaleLowerCase() === rightNfc.toLocaleLowerCase()) return 'case-alias'
-  if (leftNfc.normalize('NFD') === rightNfc.normalize('NFD')) return 'unicode-alias'
+  const unicodeInsensitive = options.unicodeInsensitive === true
+  if (caseSensitive && !unicodeInsensitive) return 'distinct'
+  const leftNfc = left.normalize('NFC'), rightNfc = right.normalize('NFC')
+  if (unicodeInsensitive && (leftNfc === rightNfc || leftNfc.normalize('NFD') === rightNfc.normalize('NFD'))) return 'unicode-alias'
+  if (!caseSensitive) {
+    // Case folding must not smuggle in Unicode normalization: compare raw strings.
+    if (left.toLocaleLowerCase() === right.toLocaleLowerCase()) return 'case-alias'
+    if (unicodeInsensitive && left.normalize('NFD').toLocaleLowerCase() === right.normalize('NFD').toLocaleLowerCase()) return 'case-alias'
+  }
   return 'distinct'
 }
 export function assertWritableDirectory(directory: string) {

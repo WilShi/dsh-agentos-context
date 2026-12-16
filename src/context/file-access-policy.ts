@@ -39,14 +39,37 @@ export function assertFileSourceRoot(root: string, options: { homeDirectory?: st
   return { path: resolved, access: 'read-only' as const, allowCloudUpload: false as const, includeSensitive: options.includeSensitive === true }
 }
 
-export function pathsRepresentSameTarget(left: string, right: string, options: { caseSensitive?: boolean } = {}): boolean {
+export function pathsRepresentSameTarget(left: string, right: string, options: { caseSensitive?: boolean, unicodeInsensitive?: boolean } = {}): boolean {
   const canonical = (value: string) => { try { return fs.realpathSync(value) } catch { return path.resolve(value) } }
-  // Unknown volume semantics fail closed: aliases are never merged without an explicit override.
-  const caseSensitive = options.caseSensitive ?? true
-  return classifyPathCollision(canonical(left), canonical(right), { caseSensitive }) !== 'distinct'
+  // Unknown volume semantics fail closed: aliases are never merged without explicit proof.
+  return classifyPathCollision(canonical(left), canonical(right), { caseSensitive: options.caseSensitive, unicodeInsensitive: options.unicodeInsensitive }) !== 'distinct'
 }
 
-export function recommendedFileDirectories(options: { homeDirectory?: string, grants?: any[], exists?: (target: string) => boolean, caseSensitive?: boolean } = {}) {
+/**
+ * Read-only volume case-sensitivity probe. Returns false only when a case-swapped
+ * ASCII sibling resolves to the same dev+ino (proven case-insensitive), true when the
+ * filesystem proves the variants distinct, and undefined when semantics are unknown.
+ * Never writes, never guesses Unicode folding.
+ */
+export function detectVolumeCaseSensitivity(targetPath: string): boolean | undefined {
+  try {
+    const canonical = fs.realpathSync(targetPath)
+    const parsed = path.parse(canonical)
+    if (!parsed.base || !/^[A-Za-z]+$/u.test(parsed.base)) return undefined
+    const swapped = parsed.base === parsed.base.toLowerCase() ? parsed.base.toUpperCase() : parsed.base.toLowerCase()
+    const original = fs.statSync(canonical)
+    const variantPath = path.join(parsed.dir, swapped)
+    let variantLink: fs.Stats
+    try { variantLink = fs.lstatSync(variantPath) }
+    catch (error: any) { return error?.code === 'ENOENT' || error?.code === 'ENOTDIR' ? true : undefined }
+    // A swapped-case symlink pointing back at the original is not volume-semantics proof.
+    if (variantLink.isSymbolicLink()) return undefined
+    const variant = fs.statSync(variantPath)
+    return original.dev === variant.dev && original.ino === variant.ino ? false : true
+  } catch { return undefined }
+}
+
+export function recommendedFileDirectories(options: { homeDirectory?: string, grants?: any[], exists?: (target: string) => boolean, caseSensitive?: boolean, unicodeInsensitive?: boolean } = {}) {
   const home = options.homeDirectory ?? os.homedir(), exists = options.exists ?? (target => fs.existsSync(target)), grants = options.grants ?? []
   const definitions = [
     { id: 'documents', label: '文稿', directory: 'Documents', recommended: true },
@@ -55,7 +78,8 @@ export function recommendedFileDirectories(options: { homeDirectory?: string, gr
   ]
   const items = definitions.map(definition => {
     const target = path.join(home, definition.directory)
-    const grant = grants.find(item => item.status === 'active' && item.config?.root && pathsRepresentSameTarget(item.config.root, target, { caseSensitive: options.caseSensitive })) ?? grants.find(item => item.config?.root && pathsRepresentSameTarget(item.config.root, target, { caseSensitive: options.caseSensitive }))
+    const semantics = { caseSensitive: options.caseSensitive, unicodeInsensitive: options.unicodeInsensitive }
+    const grant = grants.find(item => item.status === 'active' && item.config?.root && pathsRepresentSameTarget(item.config.root, target, semantics)) ?? grants.find(item => item.config?.root && pathsRepresentSameTarget(item.config.root, target, semantics))
     return {
       id: definition.id, label: definition.label, path: target, exists: exists(target),
       selected: !grant && definition.recommended,

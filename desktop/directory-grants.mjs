@@ -8,6 +8,7 @@ export class DirectoryGrantBroker {
     this.picker = options.picker
     this.ttlMs = options.ttlMs ?? 60_000
     this.caseSensitive = options.caseSensitive
+    this.unicodeInsensitive = options.unicodeInsensitive
     this.now = options.now ?? Date.now
     this.tickets = new Map()
   }
@@ -26,7 +27,7 @@ export class DirectoryGrantBroker {
     const remaining = [...paths]
     for (const directoryId of directoryIds) {
       const expected = this.recommended(directoryId)
-      const index = remaining.findIndex(candidate => typeof candidate === 'string' && pathsRepresentSameTarget(candidate, expected, { caseSensitive: this.caseSensitive }))
+      const index = remaining.findIndex(candidate => typeof candidate === 'string' && pathsRepresentSameTarget(candidate, expected, { caseSensitive: this.caseSensitive, unicodeInsensitive: this.unicodeInsensitive }))
       if (index < 0) throw Object.assign(new Error('The selected path is not an approved recommended directory'), { code: 'NATIVE_GRANT_REQUIRED' })
       remaining.splice(index, 1)
     }

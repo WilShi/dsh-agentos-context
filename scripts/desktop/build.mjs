@@ -73,7 +73,11 @@ async function smokeApp(appPath, target, workRoot) {
   const home = path.join(workRoot, 'smoke-home')
   await fs.mkdir(dataDir, { recursive: true })
   await fs.mkdir(home, { recursive: true })
-  const result = await run(executable, [], { capture: true, timeoutMs: 180000, env: { AGENTOS_DESKTOP_SMOKE: '1', AGENTOS_DESKTOP_SMOKE_TIMEOUT_MS: '120000', AGENTOS_DESKTOP_DATA_DIR: dataDir, HOME: home, ELECTRON_RUN_AS_NODE: '', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' } })
+  // Synthetic recovery secret keeps the automated smoke independent of the interactive
+  // OS keychain (safeStorage). The secure-store generation path is covered by unit tests
+  // with an injected store; real keychain integration is verified separately on a user GUI session.
+  const smokeRecoverySecret = Buffer.alloc(32, 19).toString('base64url')
+  const result = await run(executable, [], { capture: true, timeoutMs: 180000, env: { AGENTOS_DESKTOP_SMOKE: '1', AGENTOS_DESKTOP_SMOKE_TIMEOUT_MS: '120000', AGENTOS_DESKTOP_DATA_DIR: dataDir, HOME: home, ELECTRON_RUN_AS_NODE: '', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', AGENTOS_RECOVERY_SECRET: smokeRecoverySecret } })
   const lines = result.stdout.trim().split(/\r?\n/u).filter(Boolean)
   const parsed = JSON.parse(lines.at(-1))
   if (!parsed.ok) throw new Error('ELECTRON_SMOKE_FAILED')

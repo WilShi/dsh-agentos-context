@@ -21,7 +21,9 @@
  *   14. Own bridge resources before child RPC/listener registrations for reverse-order cleanup.
  */
 import path from "node:path";
+import os from "node:os";
 import { createHash } from "node:crypto";
+import { detectVolumeCaseSensitivity } from "./context/file-access-policy.ts";
 import { createBackend } from "./backend.js";
 import { registerCapture } from "./capture.js";
 import { registerCommand } from "./commands.js";
@@ -169,6 +171,7 @@ export async function apply(ctx, config) {
         deviceId: process.env.AGENTOS_DEVICE_ID ?? 'device:local',
         scope: resolved.scopeId || 'local',
         recoverySecret: process.env.AGENTOS_RECOVERY_SECRET,
+        credentials: ctx.credentials,
     });
     legacyBackend.setOperationsSecurity?.(productionSecurity.public);
     if (!storeDegraded) {
@@ -185,7 +188,8 @@ export async function apply(ctx, config) {
         database: storeDegraded ? undefined : contextStore.localWriter.database,
         persist: storeDegraded ? undefined : snapshot => contextStore.localWriter.enqueueSync({ type: 'runtime.control', scopeId: resolved.scopeId || 'local', payload: snapshot, effect: { write: true, runtime: true } }),
     });
-    const sourceRegistry = storeDegraded ? null : new SourceRegistry({ database: contextStore.localWriter.database });
+    const sourceHomeDirectory = process.env.AGENTOS_RECOMMENDED_HOME || os.homedir();
+    const sourceRegistry = storeDegraded ? null : new SourceRegistry({ database: contextStore.localWriter.database, homeDirectory: sourceHomeDirectory, caseSensitive: detectVolumeCaseSensitivity(sourceHomeDirectory) });
     const sourceEvidence = storeDegraded ? null : new EvidenceStore({ database: contextStore.localWriter.database, registry: sourceRegistry });
     const sourceStateStore = storeDegraded ? null : new SourceStateStore({ database: contextStore.localWriter.database });
     const sourceFetcher = storeDegraded ? null : new SourceFetcherHub({ registry: sourceRegistry, evidenceStore: sourceEvidence, stateStore: sourceStateStore });
@@ -342,6 +346,7 @@ export async function apply(ctx, config) {
         };
         const remoteDestination = destinationForUrl(remoteBase);
         const embeddingDestination = destinationForUrl(resolved.embeddingBaseUrl);
+        const cloudEmbeddingDestination = destinationForUrl(resolved.embeddingBaseUrl || resolved.distillBaseUrl);
         const remoteLlmModel = resolved.distillModel || resolved.answerModel || resolved.embeddingModel;
         modelRouter.registerProvider({
             id: 'gateway', kind: resolved.embeddingProvider === 'openai' ? 'saas' : 'self-hosted', label: 'Configured gateway', capabilities: ['embedding', 'llm'],
@@ -356,10 +361,10 @@ export async function apply(ctx, config) {
             { suffix: 'legacy', value: createLegacyDirectPrincipal() },
             { suffix: 'owner', value: { issuer: 'dsh-connection-owner', subject: 'owner', deviceId: 'host-connection', audience: 'agentos-context', sessionId: 'owner', scopeIds: [], externalScopeIds: [], capabilities: ['rpc:*', 'scope:*'], notAfter: null } },
         ];
-        for (const action of ['answer.judge', 'answer.evaluate', 'memory.distill', 'verify-key', 'image.ocr']) {
+        for (const action of ['answer.judge', 'answer.evaluate', 'memory.distill', 'verify-key', 'image.ocr', 'sources.grant-cloud']) {
             const tool = 'agentos-context.' + action;
-            const model = action === 'verify-key' ? resolved.embeddingModel : remoteLlmModel;
-            const actionDestination = action === 'verify-key' ? embeddingDestination : remoteDestination;
+            const model = ['verify-key', 'sources.grant-cloud'].includes(action) ? resolved.embeddingModel : remoteLlmModel;
+            const actionDestination = action === 'verify-key' ? embeddingDestination : action === 'sources.grant-cloud' ? cloudEmbeddingDestination : remoteDestination;
             if (!actionDestination) continue;
             for (const { suffix, value: principal } of policyPrincipals) {
                 const policyId = 'gateway-' + action + '-' + suffix;
@@ -379,7 +384,7 @@ export async function apply(ctx, config) {
             }
         }
         policyForPrincipal = (principal, effect) => principal.issuer === 'dsh-connection-owner' ? ownerRoutePolicies[effect.tool] : routePolicies[effect.tool];
-        providerForEffect = effect => ({ provider: 'gateway', model: effect.tool === 'agentos-context.verify-key' ? resolved.embeddingModel : remoteLlmModel });
+        providerForEffect = effect => ({ provider: 'gateway', model: ['agentos-context.verify-key', 'agentos-context.sources.grant-cloud'].includes(effect.tool) ? resolved.embeddingModel : remoteLlmModel });
     }
     const ocrProviders = (() => { try { return ctx.get?.('ocrProviders') ?? {} } catch { return {} } })();
     const ocrDefaultProvider = (() => { try { return ctx.get?.('ocrDefaultProvider') } catch { return undefined } })();
@@ -462,7 +467,18 @@ export async function apply(ctx, config) {
             // DSH exact routes admit only peer.principal.kind === 'owner' before invoking this verifier.
             // Never install this mapping on an unauthenticated public HTTP listener.
             principalVerifier: ({ payload, transportContext }) => {
-                if (transportContext && transportContext.peer?.principal?.kind !== 'owner') throw new AuthorizationError('UNAUTHENTICATED')
+                // Trust boundary (verified by the real DSH Connection E2E): the HostConnectionService
+                // shared fetch handler rejects non-owner peers with 403 BEFORE invoking the route, and
+                // invokes route.fetch with no transport context for already-admitted owner peers. So a
+                // context-free call is admitted only when the injected connection is the real DSH
+                // service shape (which pre-admits owners); an explicit peer context always governs and
+                // any explicit non-owner peer is rejected. Context-free calls on a non-DSH connection
+                // fail closed. Never install this mapping on an unauthenticated public HTTP listener.
+                const peerKind = transportContext?.peer?.principal?.kind
+                if (peerKind && peerKind !== 'owner') throw new AuthorizationError('UNAUTHENTICATED')
+                const dshConnection = inner.connection?.browserPeer?.principal?.kind === 'owner' && inner.connection?.fetchRoutes instanceof Map && typeof inner.connection?.createSharedFetchHandler === 'function'
+                const peerOwner = peerKind === 'owner'
+                if (!dshConnection && !peerOwner) throw new AuthorizationError('UNAUTHENTICATED')
                 return {
                 issuer: 'dsh-connection-owner', subject: 'owner', deviceId: 'host-connection', audience: 'agentos-context',
                 sessionId: typeof payload?.sessionId === 'string' ? payload.sessionId : 'owner',

@@ -1,4 +1,5 @@
 import http from 'node:http'
+if (!process.env.AGENTOS_RECOVERY_SECRET) process.env.AGENTOS_RECOVERY_SECRET = Buffer.alloc(32, 19).toString('base64url')
 import https from 'node:https'
 import { execFileSync } from 'node:child_process'
 import { Agent as UndiciAgent } from 'undici'
@@ -61,7 +62,10 @@ const route = createContextRpcRoute('runtime/get', async (endpoint, payload, sig
 }, {
   requirePrincipal: true,
   principalVerifier: ({ transportContext }) => {
-    if (transportContext && transportContext.peer?.principal?.kind !== 'owner') throw Object.assign(new Error('unauthenticated'), { code: 'UNAUTHENTICATED' })
+    // Mirrors production: the shared handler pre-rejects non-owner peers (403) and invokes
+    // the route context-free for admitted owners; an explicit non-owner peer still rejects.
+    const peerKind = transportContext?.peer?.principal?.kind
+    if (peerKind && peerKind !== 'owner') throw Object.assign(new Error('unauthenticated'), { code: 'UNAUTHENTICATED' })
     return { issuer: 'dsh-connection-owner', subject: 'owner', deviceId: 'host-connection', audience: 'agentos-context', sessionId: 'owner', scopeIds: [], externalScopeIds: [], capabilities: ['rpc:*', 'scope:*'], notAfter: null }
   },
 })

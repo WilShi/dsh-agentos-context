@@ -38,7 +38,7 @@ test('DSH owner verify-key uses the owner policy and loopback destination across
     try {
       await apply(ctx, { contextDbPath: path.join(dir, 'context.db'), embeddingBaseUrl: base, distillBaseUrl: base, enableKnowledge: false, enableInsights: false, capturePrompts: false, captureToolResults: false, autoSummarize: false })
       const route = routes.find(item => item.path.endsWith('/verify-key'))
-      const response = await route.fetch(new Request('http://127.0.0.1/api/agentos-context/v1/verify-key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'owner-verify', method: 'agentos-context/v1/verify-key', payload: { apiKey: 'synthetic-key' } }) }))
+      const response = await route.fetch(new Request('http://127.0.0.1/api/agentos-context/v1/verify-key', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'client-request', rpcId: 'owner-verify', method: 'agentos-context/v1/verify-key', payload: { apiKey: 'synthetic-key' } }) }), { peer: { principal: { kind: 'owner' } } })
       const envelope = await response.json()
       assert.equal(envelope.result.ok, true)
       assert.equal(envelope.result.value.ok, true)
