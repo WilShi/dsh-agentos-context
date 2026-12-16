@@ -1008,12 +1008,14 @@ export interface ContextWorkbenchProps {
   sessionId?: SessionId
   onClose: () => void
   surface?: 'settings' | 'conversation'
+  embedded?: boolean
 }
 export function ContextWorkbench({
   api,
   sessionId,
   onClose,
   surface = 'settings',
+  embedded = false,
 }: ContextWorkbenchProps) {
   const boot = useLoad(api, 'bootstrap:' + String(sessionId ?? ''), s =>
     api.bootstrap(sessionId ? String(sessionId) : undefined, s),
@@ -1084,7 +1086,7 @@ export function ContextWorkbench({
       data-context-surface={surface}
     >
       <header className={styles.header}>
-        <div className={styles.titleRow + ' ' + responsive.headerRow}>
+        {!embedded && <div className={styles.titleRow + ' ' + responsive.headerRow}>
           <div>
             <h1 className={styles.title + ' ' + responsive.title}>{t('nav')}</h1>
             <p className={styles.subtitle}>{t('workbench.subtitle')}</p>
@@ -1108,7 +1110,7 @@ export function ContextWorkbench({
               {surface === 'conversation' ? t('memoryView.backToChat') : t('common.close')}
             </Button>
           </div>
-        </div>
+        </div>}
         {selectedScope && (
           <div className={styles.scopeSummary}>
             <div className={styles.memoryActivity} aria-label={t('aria.autoMemoryStatus')}>

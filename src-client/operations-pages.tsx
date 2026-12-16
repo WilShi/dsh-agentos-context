@@ -36,6 +36,7 @@ import {
 } from './operations-resource.ts'
 import type { OperationsSettings } from './operations-settings.ts'
 import { EmptyState, EvidenceLinks, PageHeading, ResourceGate, StatusBadge } from './operations-ui.tsx'
+import { IconWarning, IconSpark, IconSend } from './icons.tsx'
 
 interface CommonPageProps {
   contextApi: ContextApi
@@ -170,7 +171,7 @@ export function MemoryPage({ contextApi, sessionId, onNavigate }: {
   return (
     <div className="ops-page ops-embedded-page">
       <PageHeading title="记忆" description="现有 ContextWorkbench 提供记忆、知识、图谱、核对和设置；此处关闭按钮返回控制台总览。" />
-      <ContextWorkbench api={contextApi} sessionId={sessionId} onClose={() => onNavigate('overview')} />
+      <ContextWorkbench api={contextApi} sessionId={sessionId} embedded onClose={() => onNavigate('overview')} />
     </div>
   )
 }
@@ -590,8 +591,8 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
         {notice ? <p role="status" className="ops-assistant-notice">✓ {notice}</p> : null}
         {pending ? (
           <div className="ops-assistant-proposal" role="alertdialog" aria-label="待确认操作">
-            <h2><span aria-hidden="true">{pending.risk === 'destructive' ? '⚠' : '✎'}</span> 待确认 · {pending.description}</h2>
-            <p className="ops-mono">{pending.tool} · {JSON.stringify(pending.args)}</p>
+            <h2><span aria-hidden="true" style={{ color: pending.risk === 'destructive' ? 'var(--ops-warning)' : 'var(--ops-accent)', display: 'inline-flex' }}>{pending.risk === 'destructive' ? <IconWarning /> : <IconSpark />}</span> 待确认 · {pending.description}</h2>
+            <details className="ops-assistant-args"><summary>参数 · {pending.tool}</summary><p className="ops-mono">{JSON.stringify(pending.args, null, 2)}</p></details>
             {pending.risk === 'destructive' ? <div className="ops-field"><label htmlFor="ops-assistant-confirm">输入确认词「{pending.confirmation}」以继续</label><input id="ops-assistant-confirm" value={confirmWord} onChange={e => setConfirmWord(e.currentTarget.value)} /></div> : null}
             <div className="ops-action-row">
               <button type="button" className="ops-button ops-button-primary" disabled={busy || (pending.risk === 'destructive' && confirmWord !== pending.confirmation)} onClick={() => void confirm(false)}>确认执行</button>
@@ -603,7 +604,7 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
           {error ? <div className="ops-inline-error" role="alert">{errorMessage(error)}</div> : null}
           <form className="ops-assistant-input" onSubmit={e => { e.preventDefault(); void send(input) }}>
             <input aria-label="助手输入" placeholder="输入请求，回车发送…" value={input} onChange={e => setInput(e.currentTarget.value)} disabled={busy} />
-            <button type="submit" className="ops-button ops-button-primary" disabled={busy || !input.trim()}>发送</button>
+            <button type="submit" className="ops-button ops-button-primary" aria-label="发送" disabled={busy || !input.trim()}><IconSend /><span className="ops-sr-only">发送</span></button>
           </form>
           <div className="ops-tag-list ops-assistant-suggestions">
             {['系统状态如何？', '搜索我的记忆', '列出已授权来源'].map(s => <button type="button" key={s} className="ops-badge ops-assistant-suggestion" disabled={busy} onClick={() => void send(s)}>{s}</button>)}

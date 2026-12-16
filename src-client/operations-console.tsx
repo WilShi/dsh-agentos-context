@@ -47,6 +47,7 @@ import {
 } from './operations-pages.tsx'
 import operationsConsoleStyles from './operations-console.module.css'
 import { DirectoryAuthorization } from './operations-directory-authorization.tsx'
+import { NAV_ICONS, IconMenu, IconClose } from './icons.tsx'
 
 export { OPERATIONS_NAVIGATION } from './operations-navigation.ts'
 export type { OperationsPage } from './operations-navigation.ts'
@@ -158,6 +159,7 @@ export function OperationsConsole({
   const [page, setPage] = useState<OperationsPage>(() => initialPage ?? (typeof window === 'undefined' ? null : pageFromHash(window.location.hash)) ?? 'overview')
   const [scopeId, setScopeId] = useState('')
   const [mobileNavigation, setMobileNavigation] = useState(false)
+  const [runtimeMenuOpen, setRuntimeMenuOpen] = useState(false)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [runtime, dispatchRuntime] = useReducer(operationStateReducer, UNKNOWN_RUNTIME)
   const [reason, setReason] = useState('')
@@ -350,31 +352,31 @@ export function OperationsConsole({
             className={page === item.id ? 'ops-nav-link ops-nav-active' : 'ops-nav-link'}
             aria-current={page === item.id ? 'page' : undefined}
             onClick={event => { event.preventDefault(); navigate(item.id) }}
-          ><span className="ops-nav-symbol" aria-hidden="true">{item.short}</span><span>{item.label}</span></a>)}
+          ><span className="ops-nav-symbol" aria-hidden="true">{(() => { const NavIcon = NAV_ICONS[item.id]; return NavIcon ? <NavIcon /> : item.short })()}</span><span>{item.label}</span></a>)}
         </nav>
-        <div className="ops-sidebar-footer"><button type="button" className="ops-onboarding-button" onClick={() => showDialog({ kind: 'onboarding', step: 0 })}>Onboarding<span>全局引导</span></button><p>{OPERATIONS_NAVIGATION.length} 个页面 · 数据来自已接入 API</p></div>
+        <div className="ops-sidebar-footer"><button type="button" className="ops-onboarding-button" onClick={() => showDialog({ kind: 'onboarding', step: 0 })}>Onboarding<span>全局引导</span></button></div>
       </aside>
       <div className="ops-workspace">
         <header className="ops-topbar">
-          <button type="button" className="ops-icon-button ops-mobile-menu" aria-label="打开一级导航" aria-expanded={mobileNavigation} onClick={() => setMobileNavigation(value => !value)}>☰</button>
+          <button type="button" className="ops-icon-button ops-mobile-menu" aria-label="打开一级导航" aria-expanded={mobileNavigation} onClick={() => setMobileNavigation(value => !value)}><IconMenu /></button>
           <div className="ops-runtime-summary">
-            <StatusBadge value={runtime.state ?? 'unconnected'} label={runtime.state ?? '运行状态未接入'} />
-            <span className="ops-runtime-note">{runtime.updatedAt ? '更新于 ' + new Date(runtime.updatedAt).toLocaleTimeString('zh-CN') : '服务端状态优先'}</span>
+            <button type="button" className="ops-runtime-trigger" aria-haspopup="menu" aria-expanded={runtimeMenuOpen} onClick={() => setRuntimeMenuOpen(value => !value)}>
+              <StatusBadge value={runtime.state ?? 'unconnected'} label={runtime.state ?? '运行状态未接入'} />
+              <span className="ops-runtime-note">{runtime.updatedAt ? '更新于 ' + new Date(runtime.updatedAt).toLocaleTimeString('zh-CN') : '服务端状态优先'}</span>
+            </button>
+            {runtimeMenuOpen ? <div className="ops-runtime-menu" role="menu" aria-label="运行控制">
+              <div className="ops-runtime-menu-state"><strong>{runtime.state ?? '控制未接入'}</strong><span>{runtime.state ? 'revision ' + runtime.revision : '需要 getRuntime 与 controlRuntime'}</span></div>
+              <button type="button" role="menuitem" className="ops-button" disabled={mutationBusy || !operationsApi?.controlRuntime || runtime.state !== 'Running'} onClick={() => { setRuntimeMenuOpen(false); requestControl('pause') }}>全局暂停</button>
+              <button type="button" role="menuitem" className="ops-button" disabled={mutationBusy || !operationsApi?.controlRuntime || !runtime.state || runtime.state === 'Running'} onClick={() => { setRuntimeMenuOpen(false); requestControl('resume') }}>恢复运行</button>
+              <button type="button" role="menuitem" className="ops-button ops-button-danger" disabled={mutationBusy || !operationsApi?.controlRuntime || !runtime.state || runtime.state === 'SafeStopped'} onClick={() => { setRuntimeMenuOpen(false); requestControl('safeStop') }}>安全停止</button>
+            </div> : null}
           </div>
           <div className="ops-global-actions">
             <label className="ops-scope-selector"><span className="ops-sr-only">当前作用域</span><select aria-label="当前作用域" value={scopeId} disabled={!bootstrap.data?.scopes.length} onChange={event => setScopeId(event.currentTarget.value)}>{(bootstrap.data?.scopes ?? []).map(scope => <option value={scope.id} key={scope.id}>{scope.label} · {scope.count}</option>)}</select></label>
             <button type="button" className="ops-command-trigger" onClick={() => showDialog({ kind: 'command' })}><span>命令</span><kbd>⌘ K</kbd></button>
-            {onClose ? <button type="button" className="ops-icon-button" aria-label="关闭控制台" onClick={onClose}>×</button> : null}
+            {onClose ? <button type="button" className="ops-icon-button" aria-label="关闭控制台" onClick={onClose}><IconClose /></button> : null}
           </div>
         </header>
-        <section className="ops-control-strip" aria-label="全局运行控制">
-          <div><strong>{runtime.state ?? '控制未接入'}</strong><span>{runtimeResource.phase === 'error' ? '状态读取失败：' + errorMessage(runtimeResource.error) : runtime.state ? 'revision ' + runtime.revision : '需要 getRuntime 与 controlRuntime；ops/health 不会合成此状态。'}</span></div>
-          <div className="ops-control-buttons">
-            <button type="button" className="ops-button" disabled={mutationBusy || !operationsApi?.controlRuntime || runtime.state !== 'Running'} onClick={() => requestControl('pause')}>全局暂停</button>
-            <button type="button" className="ops-button" disabled={mutationBusy || !operationsApi?.controlRuntime || !runtime.state || runtime.state === 'Running'} onClick={() => requestControl('resume')}>恢复运行</button>
-            <button type="button" className="ops-button ops-button-danger" disabled={mutationBusy || !operationsApi?.controlRuntime || !runtime.state || runtime.state === 'SafeStopped'} onClick={() => requestControl('safeStop')}>安全停止</button>
-          </div>
-        </section>
         <main id="operations-main" className="ops-main" tabIndex={-1}>
           <ResourceGate resource={bootstrap} integration="ContextApi.bootstrap 未接入，无法确定真实作用域。">
             {boot => boot.scopes.length === 0 || !scopeId

@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { IconInbox } from './icons.tsx'
 import type { OperationsResource } from './operations-resource.ts'
 import { errorMessage, isPermissionError, type OperationsEvidenceReference } from './operations-api.ts'
 import { useFocusTrap } from './use-focus-trap.ts'
@@ -24,15 +25,16 @@ export function PageHeading({
 }
 
 export function EmptyState({
-  title, body, action,
+  title, body, action, icon,
 }: {
   title: string
   body: string
   action?: ReactNode
+  icon?: ReactNode
 }) {
   return (
     <div className="ops-empty" data-state="empty">
-      <span className="ops-empty-mark" aria-hidden="true">○</span>
+      <span className="ops-empty-mark" aria-hidden="true">{icon ?? <IconInbox size={20} />}</span>
       <h2>{title}</h2>
       <p>{body}</p>
       {action}
@@ -81,7 +83,7 @@ export function StatusBadge({ value, label }: { value: string; label?: string })
     : /(?:SafeStopped|failed|critical|rejected|offline|refuted|Fail)/iu.test(value) ? 'danger'
       : /(?:Paused|degraded|warning|pending|candidate|canary|blocked|retiring)/iu.test(value) ? 'warning'
         : 'neutral'
-  return <span className={'ops-badge ops-badge-' + tone} data-status={value}>{label ?? value}</span>
+  return <span className={'ops-status ops-status-' + tone} data-status={value}><span className="ops-status-dot" aria-hidden="true" />{label ?? value}</span>
 }
 
 function evidenceHref(evidence: OperationsEvidenceReference): string {
