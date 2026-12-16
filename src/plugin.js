@@ -361,7 +361,7 @@ export async function apply(ctx, config) {
             { suffix: 'legacy', value: createLegacyDirectPrincipal() },
             { suffix: 'owner', value: { issuer: 'dsh-connection-owner', subject: 'owner', deviceId: 'host-connection', audience: 'agentos-context', sessionId: 'owner', scopeIds: [], externalScopeIds: [], capabilities: ['rpc:*', 'scope:*'], notAfter: null } },
         ];
-        for (const action of ['answer.judge', 'answer.evaluate', 'memory.distill', 'verify-key', 'image.ocr', 'sources.grant-cloud']) {
+        for (const action of ['answer.judge', 'answer.evaluate', 'memory.distill', 'verify-key', 'image.ocr', 'sources.grant-cloud', 'assistant.chat']) {
             const tool = 'agentos-context.' + action;
             const model = ['verify-key', 'sources.grant-cloud'].includes(action) ? resolved.embeddingModel : remoteLlmModel;
             const actionDestination = action === 'verify-key' ? embeddingDestination : action === 'sources.grant-cloud' ? cloudEmbeddingDestination : remoteDestination;

@@ -23,9 +23,9 @@ try {
   page.on('pageerror', error => pageErrors.push(String(error)))
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()) })
   await page.waitForSelector('.ops-primary-navigation', { timeout: 60000 })
-  const navIds = ['overview', 'sources', 'knowledge', 'memory', 'tasks', 'experiments', 'evaluation', 'decisions', 'privacy', 'models', 'settings']
+  const navIds = ['overview', 'assistant', 'sources', 'knowledge', 'memory', 'tasks', 'experiments', 'evaluation', 'decisions', 'privacy', 'models', 'settings']
   assert.equal(await page.locator('.operations-console').getAttribute('data-css-module'), 'loaded')
-  assert.equal(await page.locator('.ops-primary-navigation a').count(), 11)
+  assert.equal(await page.locator('.ops-primary-navigation a').count(), 12)
   assert.match(await page.locator('.ops-control-strip').innerText(), /Running/u)
   assert.equal(await page.locator('.ops-runtime-summary').innerText().then(text => text.includes('控制未接入')), false)
   const design = await page.locator('.operations-console').evaluate(element => {
@@ -48,6 +48,13 @@ try {
     assert.equal(await link.getAttribute('aria-current'), 'page')
     assert.ok((await page.locator('#operations-main').innerText()).length > 0)
   }
+  // Assistant page renders and surfaces an actionable setup hint when no model is configured.
+  await page.locator('a[href="#operations/assistant"]').click()
+  await page.waitForURL(url => url.hash === '#operations/assistant')
+  await page.locator('.ops-assistant-panel').waitFor()
+  await page.locator('.ops-assistant-input input').fill('系统状态如何？')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await page.waitForFunction(() => /密钥|模型|失败/.test(document.querySelector('.ops-assistant-list')?.textContent ?? ''), undefined, { timeout: 15000 })
   await page.getByRole('button', { name: /Onboarding/u }).click()
   await page.getByRole('dialog').waitFor()
   for (let index = 0; index < 3; index++) await page.getByRole('button', { name: '下一步', exact: true }).click()
@@ -130,7 +137,7 @@ try {
   const backupJson = JSON.parse(await readBackupFile(nativeBackup.path, 'utf8'))
   assert.equal(typeof backupJson.recoverySecret, 'string')
   assert.deepEqual(consoleErrors.filter(text => !text.includes('favicon')), [])
-  console.log(JSON.stringify({ ok: true, navigation: 11, navigationGuard: true, backupRendererForbidden: true, nativeBackupPathOnly: true, design, commandPalette: true, onboarding: true, directoryGrant: true, directoryRevoke: true, directoryEvidence: true, runtimeControls: ['Paused', 'Running', 'SafeStopped', 'Running'], mobile: { width: 390, minTargetPx: 44, overflow: false, embeddedPrimary }, screenshots, consoleErrors: 0, pageErrors: 0 }))
+  console.log(JSON.stringify({ ok: true, navigation: 12, navigationGuard: true, backupRendererForbidden: true, nativeBackupPathOnly: true, design, commandPalette: true, onboarding: true, directoryGrant: true, directoryRevoke: true, directoryEvidence: true, runtimeControls: ['Paused', 'Running', 'SafeStopped', 'Running'], mobile: { width: 390, minTargetPx: 44, overflow: false, embeddedPrimary }, screenshots, consoleErrors: 0, pageErrors: 0 }))
 } finally {
   if (application) await application.close()
   await rm(work, { recursive: true, force: true })

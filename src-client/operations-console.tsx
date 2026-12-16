@@ -33,6 +33,7 @@ import { useContextRevision, useOperationsResource } from './operations-resource
 import { EmptyState, OperationsDialog, ResourceGate, StatusBadge } from './operations-ui.tsx'
 import {
   DecisionsPage,
+  AssistantPage,
   DevicesSettingsPage,
   EvaluationPage,
   ExperimentsPage,
@@ -320,6 +321,7 @@ export function OperationsConsole({
     if (!scopeId) return null
     switch (page) {
       case 'overview': return <OverviewPage {...pageProps} runtime={runtime} onNavigate={navigate} />
+      case 'assistant': return <AssistantPage operationsApi={operationsApi} scopeId={scopeId} />
       case 'sources': return <SourcesPage {...pageProps} />
       case 'knowledge': return <KnowledgePage contextApi={contextApi} scopeId={scopeId} />
       case 'memory': return <MemoryPage contextApi={contextApi} sessionId={sessionId} onNavigate={navigate} />

@@ -23,7 +23,7 @@ async function checkDegradedStartup(contextDbPath) {
   try {
     await apply(ctx, { contextDbPath: contextDbPath ?? dir, enableKnowledge: false, enableInsights: false, capturePrompts: false, captureToolResults: false, autoSummarize: false })
     assert.ok(tools.some(tool => tool.name === 'memory_search'))
-    assert.equal(routes.length, 55)
+    assert.equal(routes.length, 57)
     const unavailable = { snapshot: () => ({ state: 'Running', revision: 1, updatedAt: 1 }) }
     const handler = createContextRpcHandler({ service: {}, config: {}, runtime: unavailable, sources: {}, security: { public: { roster: { devices: [] } } } })
     assert.deepEqual(await handler('sources/list', {}), [])

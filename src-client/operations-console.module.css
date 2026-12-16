@@ -322,3 +322,24 @@
 @media (prefers-reduced-motion: reduce) {
   .operations-console *, .operations-console *::before, .operations-console *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---- Context Assistant ---- */
+.ops-assistant-panel { display: flex; flex-direction: column; gap: 12px; }
+.ops-assistant-list { display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow-y: auto; padding: 4px; }
+.ops-assistant-msg { border: 1px solid var(--ops-border); border-radius: 6px; padding: 9px 12px; max-width: 86%; }
+.ops-assistant-msg p { margin: 0 0 6px; color: var(--ops-text); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.ops-assistant-user { align-self: flex-end; background: var(--ops-accent-soft); border-color: #C6D8D3; }
+.ops-assistant-bot { align-self: flex-start; background: var(--ops-panel-raised); }
+.ops-assistant-model { color: var(--ops-faint); font-size: 10.5px; margin: 4px 0 0; }
+.ops-assistant-typing { color: var(--ops-muted); font-size: 12px; }
+.ops-assistant-notice { color: var(--ops-accent-strong); font-size: 12px; margin: 0; }
+.ops-assistant-proposal { border: 1px solid var(--ops-warning-line); background: var(--ops-warning-soft); border-radius: 6px; padding: 12px; display: grid; gap: 8px; }
+.ops-assistant-proposal h2 { margin: 0; font-size: 13px; color: var(--ops-warning); }
+.ops-assistant-proposal .ops-mono { font-size: 11px; color: var(--ops-muted); word-break: break-all; }
+.ops-assistant-input { display: flex; gap: 8px; }
+.ops-assistant-input input { flex: 1; min-height: 38px; border: 1px solid var(--ops-border); border-radius: 5px; padding: 8px 11px; font-size: 13px; background: var(--ops-panel); color: var(--ops-text); }
+.ops-assistant-input input:focus { outline: 2px solid var(--ops-accent); outline-offset: 1px; }
+.ops-assistant-suggestions { margin-top: 2px; }
+.ops-assistant-suggestion { cursor: pointer; background: var(--ops-panel); }
+.ops-assistant-suggestion:hover { border-color: var(--ops-accent); color: var(--ops-accent-strong); }
+

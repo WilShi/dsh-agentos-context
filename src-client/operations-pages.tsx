@@ -7,6 +7,8 @@ import { ContextWorkbench } from './ContextWorkbench.tsx'
 import {
   errorMessage,
   isPermissionError,
+  type AssistantChatResult,
+  type AssistantProposal,
   type CandidateOperation,
   type DeviceRosterEntry,
   type EvolutionExperiment,
@@ -516,3 +518,80 @@ export function DevicesSettingsPage(props: CommonPageProps & {
     </div>
   )
 }
+
+export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: OperationsConsoleApi; scopeId: string }) {
+  const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string; result?: AssistantChatResult }[]>([])
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [pending, setPending] = useState<AssistantProposal | null>(null)
+  const [confirmWord, setConfirmWord] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }) }, [messages, busy])
+  const send = async (text: string) => {
+    const message = text.trim()
+    if (!message || busy || !operationsApi?.assistantChat) return
+    setBusy(true); setError(null); setNotice(null)
+    const history = messages.slice(-8).map(m => ({ role: m.role, content: m.content }))
+    setMessages(current => [...current, { role: 'user', content: message }])
+    setInput('')
+    try {
+      const result = await operationsApi.assistantChat({ scopeId, message, history })
+      setMessages(current => [...current, { role: 'assistant', content: result.reply, result }])
+      if (result.proposals.length) setPending(result.proposals[0])
+    } catch (cause) { setError(cause); setMessages(current => [...current, { role: 'assistant', content: '请求失败：' + errorMessage(cause) }]) }
+    finally { setBusy(false) }
+  }
+  const confirm = async (reject = false) => {
+    if (!pending || !operationsApi?.assistantConfirm) return
+    if (reject) { setPending(null); setConfirmWord(''); setNotice('已拒绝该操作。'); return }
+    setBusy(true); setError(null)
+    try {
+      await operationsApi.assistantConfirm({ scopeId, proposal: pending, confirmation: pending.risk === 'destructive' ? confirmWord : undefined })
+      setNotice('已执行：' + pending.description)
+      setMessages(current => [...current, { role: 'assistant', content: '已执行操作：' + pending.description }])
+      setPending(null); setConfirmWord('')
+    } catch (cause) { setError(cause) } finally { setBusy(false) }
+  }
+  return (
+    <div className="ops-page">
+      <PageHeading title="智能助手" description="用自然语言完成记忆/知识/状态操作。只读自动执行；写入与破坏性操作需确认。复用已配置模型，遵守授权边界。" />
+      {!operationsApi?.assistantChat ? <div className="ops-state ops-permission" role="alert"><h2>助手未接入</h2><p>宿主未提供 assistant/chat 适配器。</p></div> : null}
+      <section className="ops-panel ops-assistant-panel">
+        <div className="ops-assistant-list" ref={listRef} aria-label="助手对话" aria-live="polite">
+          {messages.length === 0 ? <EmptyState title="开始对话" body="例如：「系统状态如何？」「帮我找关于项目 Aurora 的记忆」「记住我喜欢简洁回答」。" /> : null}
+          {messages.map((m, i) => (
+            <article key={i} className={m.role === 'user' ? 'ops-assistant-msg ops-assistant-user' : 'ops-assistant-msg ops-assistant-bot'}>
+              <p>{m.content}</p>
+              {m.result?.actions?.length ? <div className="ops-tag-list">{m.result.actions.map((a, j) => <span className="ops-badge" key={j}>{a.tool}</span>)}</div> : null}
+              {m.result?.model ? <p className="ops-mono ops-assistant-model">模型 {m.result.model}</p> : null}
+            </article>
+          ))}
+          {busy ? <p className="ops-assistant-typing" role="status">助手思考中…</p> : null}
+        </div>
+        {error ? <div className="ops-state ops-error" role="alert"><p>{errorMessage(error)}</p></div> : null}
+        {notice ? <p role="status" className="ops-assistant-notice">{notice}</p> : null}
+        {pending ? (
+          <div className="ops-assistant-proposal" role="alertdialog" aria-label="待确认操作">
+            <h2>待确认：{pending.description}</h2>
+            <p className="ops-mono">{pending.tool} · {JSON.stringify(pending.args)}</p>
+            {pending.risk === 'destructive' ? <div className="ops-field"><label htmlFor="ops-assistant-confirm">输入确认词「{pending.confirmation}」</label><input id="ops-assistant-confirm" value={confirmWord} onChange={e => setConfirmWord(e.currentTarget.value)} /></div> : null}
+            <div className="ops-action-row">
+              <button type="button" className="ops-button ops-button-primary" disabled={busy || (pending.risk === 'destructive' && confirmWord !== pending.confirmation)} onClick={() => void confirm(false)}>确认执行</button>
+              <button type="button" className="ops-button" disabled={busy} onClick={() => void confirm(true)}>拒绝</button>
+            </div>
+          </div>
+        ) : null}
+        <form className="ops-assistant-input" onSubmit={e => { e.preventDefault(); void send(input) }}>
+          <input aria-label="助手输入" placeholder="输入请求，回车发送…" value={input} onChange={e => setInput(e.currentTarget.value)} disabled={busy} />
+          <button type="submit" className="ops-button ops-button-primary" disabled={busy || !input.trim()}>发送</button>
+        </form>
+        <div className="ops-tag-list ops-assistant-suggestions">
+          {['系统状态如何？', '搜索我的记忆', '列出已授权来源'].map(s => <button type="button" key={s} className="ops-badge ops-assistant-suggestion" disabled={busy} onClick={() => void send(s)}>{s}</button>)}
+        </div>
+      </section>
+    </div>
+  )
+}
+

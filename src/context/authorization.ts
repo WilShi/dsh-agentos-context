@@ -364,10 +364,12 @@ export const RPC_EFFECT_REGISTRY: Readonly<Record<string, EffectDescriptor>> = O
   'verify-key': descriptor('execute', 'credential', 'provider', 'health_check'),
   models: descriptor('read', 'public', 'provider'),
   'models/retire': descriptor('admin', 'personal_metadata', 'database', 'production', 'compensable'),
+  'assistant/chat': descriptor('execute', 'personal_content', 'provider', 'production', 'compensable'),
+  'assistant/confirm': descriptor('execute', 'personal_content', 'memory', 'production', 'compensable'),
 })
 
 const NETWORK_EFFECT: Partial<Record<string, EffectTuple['external_effect']>> = {
-  'memory/distill': 'network_write', 'answer/judge': 'network_write', 'answer/evaluate': 'network_write', 'verify-key': 'network_write', 'knowledge/embedding': 'network_write', 'sources/grant-cloud': 'network_write',
+  'memory/distill': 'network_write', 'answer/judge': 'network_write', 'answer/evaluate': 'network_write', 'verify-key': 'network_write', 'knowledge/embedding': 'network_write', 'sources/grant-cloud': 'network_write', 'assistant/chat': 'network_write',
 }
 
 function byteLength(value: unknown): number {

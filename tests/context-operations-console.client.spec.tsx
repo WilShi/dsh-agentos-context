@@ -75,6 +75,8 @@ function operationsApiFixture() {
     listDecisions: vi.fn(async () => [{ id: 'decision:1', title: 'promote candidate:v1', status: 'approved', createdAt: 1, decidedAt: 1, reason: 'verified', actor: 'tester' }]),
     models: vi.fn(async () => ({ items: [{ providerId: 'local', modelId: 'local-v1' }], providers: [provider] })),
     retireProvider: vi.fn(async input => { retireCalls.push(input); provider.status = 'retired'; provider.retirement = { state: 'retired', reason: input.reason, startedAt: 2, finishedAt: 2 }; return provider }),
+    assistantChat: vi.fn(async () => ({ reply: '系统当前 Running。', actions: [{ tool: 'runtime_get', args: {}, result: { state: 'Running' } }], proposals: [{ id: 'p1', tool: 'memory_save', args: { content: '测试记忆' }, risk: 'write', description: '记住一条新记忆（生成待核对候选）' }], model: 'test-model' })),
+    assistantConfirm: vi.fn(async () => ({ result: { ok: true } })),
     get controlCalls() { return controlCalls },
     get retireCalls() { return retireCalls },
     get candidateCalls() { return candidateCalls },
@@ -114,10 +116,10 @@ function setValue(element: Element, value: string) {
 }
 
 describe('operations console', () => {
-  it('renders all 11 navigation entries and honest unconnected states', async () => {
+  it('renders all 12 navigation entries and honest unconnected states', async () => {
     const host = await renderConsole()
-    expect(OPERATIONS_NAVIGATION).toHaveLength(11)
-    expect(host.querySelectorAll('.ops-nav-link')).toHaveLength(11)
+    expect(OPERATIONS_NAVIGATION).toHaveLength(12)
+    expect(host.querySelectorAll('.ops-nav-link')).toHaveLength(12)
     expect(host.textContent).toContain('运行状态未接入')
     expect(host.textContent).toContain('需要 getRuntime 与 controlRuntime')
     for (const item of OPERATIONS_NAVIGATION) {
@@ -157,7 +159,44 @@ describe('operations console', () => {
     await click(button(host, '下一步'))
     await click(button(host, '完成引导'))
     expect(host.querySelector('[role="dialog"]')).toBeNull()
-    expect(host.querySelectorAll('.ops-nav-link')).toHaveLength(11)
+    expect(host.querySelectorAll('.ops-nav-link')).toHaveLength(12)
+  })
+
+  it('assistant page sends a message, renders the reply and confirms a write proposal', async () => {
+    const api = operationsApiFixture()
+    const host = await renderConsole(api)
+    await click(host.querySelector('a[href="#operations/assistant"]')!)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(host.querySelector('.ops-assistant-panel')).toBeTruthy()
+    const input = host.querySelector('.ops-assistant-input input') as HTMLInputElement
+    setValue(input, '系统状态如何？')
+    await click(button(host, '发送'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(api.assistantChat).toHaveBeenCalled()
+    expect(host.textContent).toContain('系统当前 Running')
+    expect(host.querySelector('.ops-assistant-proposal')).toBeTruthy()
+    await click(button(host, '确认执行'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(api.assistantConfirm).toHaveBeenCalled()
+    expect(host.textContent).toContain('已执行')
+  })
+
+  it('assistant destructive proposal requires the confirmation word', async () => {
+    const api = operationsApiFixture()
+    ;(api.assistantChat as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ reply: '建议删除该文档。', actions: [], proposals: [{ id: 'p2', tool: 'document_delete', args: { id: 'doc:1' }, risk: 'destructive', confirmation: '删除文档', description: '删除知识库文档（需确认）' }], model: 'test-model' })
+    const host = await renderConsole(api)
+    await click(host.querySelector('a[href="#operations/assistant"]')!)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    setValue(host.querySelector('.ops-assistant-input input') as HTMLInputElement, '删除文档1')
+    await click(button(host, '发送'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    const confirmBtn = button(host, '确认执行')
+    expect(confirmBtn.disabled).toBe(true)
+    setValue(host.querySelector('#ops-assistant-confirm') as HTMLInputElement, '删除文档')
+    expect(button(host, '确认执行').disabled).toBe(false)
+    await click(button(host, '确认执行'))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(api.assistantConfirm).toHaveBeenCalledWith(expect.objectContaining({ confirmation: '删除文档' }))
   })
 
   it('grants and revokes only explicitly confirmed recommended directories', async () => {

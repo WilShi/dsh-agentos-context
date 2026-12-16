@@ -184,7 +184,13 @@ export interface OperationsDirectoryRecommendations {
   access: 'read-only'
   allowCloudUpload: false
 }
+export interface AssistantAction { tool: string; args: Record<string, unknown>; result: unknown }
+export interface AssistantProposal { id: string; tool: string; args: Record<string, unknown>; risk: 'write' | 'destructive'; confirmation?: string; description: string }
+export interface AssistantChatResult { reply: string; actions: AssistantAction[]; proposals: AssistantProposal[]; model: string }
+
 export interface OperationsConsoleApi {
+  assistantChat?(input: { scopeId: string; message: string; history?: { role: string; content: string }[] }, signal?: AbortSignal): Promise<AssistantChatResult>
+  assistantConfirm?(input: { scopeId: string; proposal: AssistantProposal; confirmation?: string }, signal?: AbortSignal): Promise<{ result: unknown }>
   getRuntime?(signal?: AbortSignal): Promise<OperationRuntime>
   controlRuntime?(
     input: { action: OperationControlAction; expectedRevision: number; confirmation: string },
@@ -291,6 +297,8 @@ export function createOperationsConsoleApi(rpc: ClientConnectionRpc, options: Op
     models: signal => call<OperationsModelsResult>('models', {}, signal),
     retireProvider: (input, signal) => call('models/retire', input, signal, WRITE_TIMEOUT_MS),
     evaluate: (input, signal) => call<OperationsEvaluationResult>('answer/evaluate', input, signal, EVALUATION_TIMEOUT_MS),
+    assistantChat: (input, signal) => call<AssistantChatResult>('assistant/chat', input, signal, EVALUATION_TIMEOUT_MS),
+    assistantConfirm: (input, signal) => call<{ result: unknown }>('assistant/confirm', input, signal, WRITE_TIMEOUT_MS),
   }
 }
 

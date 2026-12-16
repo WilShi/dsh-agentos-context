@@ -1,5 +1,6 @@
 export const OPERATIONS_NAVIGATION = [
   { id: 'overview', label: '总览', short: '览', description: '运行状态、存储健康与真实上下文图谱' },
+  { id: 'assistant', label: '智能助手', short: '助', description: '自然语言完成记忆/知识/状态操作，写入与破坏性操作需确认' },
   { id: 'sources', label: '来源', short: '源', description: '来自现有记忆 DTO 的可追溯来源' },
   { id: 'knowledge', label: '知识', short: '知', description: '文档、分块、检索与语义索引状态' },
   { id: 'memory', label: '记忆', short: '忆', description: '复用现有 ContextWorkbench 的记忆与关系工作区' },

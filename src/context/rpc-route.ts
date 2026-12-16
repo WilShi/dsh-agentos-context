@@ -114,6 +114,8 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'verify-key',
   'models',
   'models/retire',
+  'assistant/chat',
+  'assistant/confirm',
 ] as const
 async function readBody(request: Request) {
   const declared = request.headers.get('content-length')
