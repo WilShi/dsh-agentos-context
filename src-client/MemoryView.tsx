@@ -384,7 +384,19 @@ export function MemoryView({
   useLiveContextRefresh(scopedApi, scopeId)
 
   const selected = displayedScopes.find(scope => scope.id === scopeId)
-  const close = () => openView('chat', 'agentos-context')
+  // DSH 0.2.2's `openView(view, id)` took a string focus. DSH 0.3.0 passes a
+  // tagged ConversationFocus value and ignores a request when the target View
+  // does not accept its kind; Chat accepts no focus kinds. Keep the legacy
+  // call first, then verify whether the shell switched views and otherwise
+  // select the fixed Chat tab from the conversation tab strip.
+  const close = () => {
+    openView('chat', 'agentos-context')
+    if (typeof requestAnimationFrame !== 'function' || typeof document === 'undefined') return
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (document.querySelector('[data-context-surface="conversation"]') === null) return
+      document.querySelector<HTMLElement>('[data-conversation-tabs] [role="tab"]')?.click()
+    }))
+  }
   return (
     <section
       ref={surfaceRef}
