@@ -1,6 +1,6 @@
 {
   "name": "@wilshi/dsh-agentos-context",
-  "version": "0.17.2",
+  "version": "0.18.0",
   "description": "agentOS context — local-first agent memory, hybrid retrieval and source-backed knowledge workbench",
   "type": "module",
   "license": "MIT",
@@ -65,9 +65,11 @@
     "docs/RELEASE-0.16.7.md",
     "docs/RELEASE-0.17.0.md",
     "docs/RELEASE-0.17.1.md",
-    "docs/RELEASE-0.17.2.md"
+    "docs/RELEASE-0.17.2.md",
+    "docs/RELEASE-0.18.0.md"
   ],
   "engines": {
+    "dsh": ">=0.2.1-rc.5 <0.4.0-0",
     "node": ">=22.19.0"
   },
   "dsh": {
@@ -80,8 +82,7 @@
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
+        "@deepseek-ai/dsh-client-ui-settings"
       ],
       "platform": "web"
     }
@@ -107,7 +108,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.5",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.5",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.5 <0.4.0-0",
     "@deepseek-ai/schemastery": "^3.18.5",
     "@melandlabs/opencontext": "^0.5.1"
   },

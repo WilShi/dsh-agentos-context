@@ -27,6 +27,15 @@ dsh plugin --profile <name> add @wilshi/dsh-agentos-context
 
 安装包包含本地嵌入和文档解析依赖，不再要求另行安装可选包。安装后重启 DSH。模型文件不会随包自动下载；在“设置 → 记忆 → 检索与嵌入”中选择本地模型并允许首次下载，或把模型缓存放到本机目录后直接使用。
 
+## DSH 兼容性
+
+| DSH 运行时 | 状态 |
+| --- | --- |
+| 0.3.0-rc.2 | 已实测：兼容性预检、插件加载、设置 → 记忆、记忆工作台、会话 Memory 视图、检索设置保存 |
+| 0.2.2-rc.5 | 支持（上一基线；保留旧版 Conversation 视图切换路径） |
+
+`engines.dsh` 范围为 `>=0.2.1-rc.5 <0.4.0-0`；`@deepseek-ai/dsh-tools` peer 使用同一范围。已移除 DSH 0.3.0 删除的 `@deepseek-ai/dsh-client-ui-settings-plugins` 客户端依赖。0.3.0 的 Conversation View focus 是带 `kind` 的 `ConversationFocus`；旧切换调用被忽略时，Memory 视图通过会话视图标签条返回 Chat。
+
 ## 默认配置
 
 默认即可使用 BM25 和图检索。推荐配置：
