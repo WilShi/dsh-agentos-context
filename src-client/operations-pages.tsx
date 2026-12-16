@@ -560,35 +560,54 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
       {!operationsApi?.assistantChat ? <div className="ops-state ops-permission" role="alert"><h2>助手未接入</h2><p>宿主未提供 assistant/chat 适配器。</p></div> : null}
       <section className="ops-panel ops-assistant-panel">
         <div className="ops-assistant-list" ref={listRef} aria-label="助手对话" aria-live="polite">
-          {messages.length === 0 ? <EmptyState title="开始对话" body="例如：「系统状态如何？」「帮我找关于项目 Aurora 的记忆」「记住我喜欢简洁回答」。" /> : null}
+          {messages.length === 0 && !busy ? (
+            <div className="ops-assistant-empty">
+              <div className="ops-assistant-empty-icon" aria-hidden="true">✦</div>
+              <h2>想做点什么？</h2>
+              <p>直接用一句话告诉我，例如「系统状态如何？」「帮我找关于项目 Aurora 的记忆」「记住我喜欢简洁回答」。只读操作即时完成，写入与删除会先请你确认。</p>
+            </div>
+          ) : null}
           {messages.map((m, i) => (
             <article key={i} className={m.role === 'user' ? 'ops-assistant-msg ops-assistant-user' : 'ops-assistant-msg ops-assistant-bot'}>
-              <p>{m.content}</p>
-              {m.result?.actions?.length ? <div className="ops-tag-list">{m.result.actions.map((a, j) => <span className="ops-badge" key={j}>{a.tool}</span>)}</div> : null}
-              {m.result?.model ? <p className="ops-mono ops-assistant-model">模型 {m.result.model}</p> : null}
+              <div className="ops-assistant-avatar" aria-hidden="true">{m.role === 'user' ? '你' : '✦'}</div>
+              <div className="ops-assistant-msg-body">
+                <div className="ops-assistant-meta">
+                  <span className="ops-assistant-name">{m.role === 'user' ? '你' : '智能助手'}</span>
+                  {m.result?.model ? <span className="ops-assistant-model">{m.result.model}</span> : null}
+                </div>
+                <p>{m.content}</p>
+                {m.result?.actions?.length ? <div className="ops-assistant-tools">{m.result.actions.map((a, j) => <span className="ops-assistant-tool" key={j}>{a.tool}</span>)}</div> : null}
+              </div>
             </article>
           ))}
-          {busy ? <p className="ops-assistant-typing" role="status">助手思考中…</p> : null}
+          {busy ? (
+            <div className="ops-assistant-typing" role="status" aria-label="助手思考中">
+              <div className="ops-assistant-avatar" aria-hidden="true">✦</div>
+              <div className="ops-assistant-typing-bubble"><span className="ops-assistant-dot" /><span className="ops-assistant-dot" /><span className="ops-assistant-dot" /></div>
+            </div>
+          ) : null}
         </div>
-        {error ? <div className="ops-state ops-error" role="alert"><p>{errorMessage(error)}</p></div> : null}
-        {notice ? <p role="status" className="ops-assistant-notice">{notice}</p> : null}
+        {notice ? <p role="status" className="ops-assistant-notice">✓ {notice}</p> : null}
         {pending ? (
           <div className="ops-assistant-proposal" role="alertdialog" aria-label="待确认操作">
-            <h2>待确认：{pending.description}</h2>
+            <h2><span aria-hidden="true">{pending.risk === 'destructive' ? '⚠' : '✎'}</span> 待确认 · {pending.description}</h2>
             <p className="ops-mono">{pending.tool} · {JSON.stringify(pending.args)}</p>
-            {pending.risk === 'destructive' ? <div className="ops-field"><label htmlFor="ops-assistant-confirm">输入确认词「{pending.confirmation}」</label><input id="ops-assistant-confirm" value={confirmWord} onChange={e => setConfirmWord(e.currentTarget.value)} /></div> : null}
+            {pending.risk === 'destructive' ? <div className="ops-field"><label htmlFor="ops-assistant-confirm">输入确认词「{pending.confirmation}」以继续</label><input id="ops-assistant-confirm" value={confirmWord} onChange={e => setConfirmWord(e.currentTarget.value)} /></div> : null}
             <div className="ops-action-row">
               <button type="button" className="ops-button ops-button-primary" disabled={busy || (pending.risk === 'destructive' && confirmWord !== pending.confirmation)} onClick={() => void confirm(false)}>确认执行</button>
               <button type="button" className="ops-button" disabled={busy} onClick={() => void confirm(true)}>拒绝</button>
             </div>
           </div>
         ) : null}
-        <form className="ops-assistant-input" onSubmit={e => { e.preventDefault(); void send(input) }}>
-          <input aria-label="助手输入" placeholder="输入请求，回车发送…" value={input} onChange={e => setInput(e.currentTarget.value)} disabled={busy} />
-          <button type="submit" className="ops-button ops-button-primary" disabled={busy || !input.trim()}>发送</button>
-        </form>
-        <div className="ops-tag-list ops-assistant-suggestions">
-          {['系统状态如何？', '搜索我的记忆', '列出已授权来源'].map(s => <button type="button" key={s} className="ops-badge ops-assistant-suggestion" disabled={busy} onClick={() => void send(s)}>{s}</button>)}
+        <div className="ops-assistant-composer">
+          {error ? <div className="ops-inline-error" role="alert">{errorMessage(error)}</div> : null}
+          <form className="ops-assistant-input" onSubmit={e => { e.preventDefault(); void send(input) }}>
+            <input aria-label="助手输入" placeholder="输入请求，回车发送…" value={input} onChange={e => setInput(e.currentTarget.value)} disabled={busy} />
+            <button type="submit" className="ops-button ops-button-primary" disabled={busy || !input.trim()}>发送</button>
+          </form>
+          <div className="ops-tag-list ops-assistant-suggestions">
+            {['系统状态如何？', '搜索我的记忆', '列出已授权来源'].map(s => <button type="button" key={s} className="ops-badge ops-assistant-suggestion" disabled={busy} onClick={() => void send(s)}>{s}</button>)}
+          </div>
         </div>
       </section>
     </div>
