@@ -540,7 +540,7 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
       const result = await operationsApi.assistantChat({ scopeId, message, history })
       setMessages(current => [...current, { role: 'assistant', content: result.reply, result }])
       if (result.proposals.length) setPending(result.proposals[0])
-    } catch (cause) { setError(cause); setMessages(current => [...current, { role: 'assistant', content: '请求失败：' + errorMessage(cause) }]) }
+    } catch (cause) { setError(cause) }
     finally { setBusy(false) }
   }
   const confirm = async (reject = false) => {

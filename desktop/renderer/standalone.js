@@ -53204,10 +53204,6 @@ function AssistantPage({ operationsApi, scopeId }) {
 			if (result.proposals.length) setPending(result.proposals[0]);
 		} catch (cause) {
 			setError(cause);
-			setMessages((current) => [...current, {
-				role: "assistant",
-				content: "请求失败：" + errorMessage(cause)
-			}]);
 		} finally {
 			setBusy(false);
 		}
@@ -54164,7 +54160,7 @@ function OperationsConsole({ contextApi, operationsApi, sessionId, settingsStore
 								step: 0
 							}),
 							children: ["Onboarding", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "全局引导" })]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "11 个页面 · 数据来自已接入 API" })]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [OPERATIONS_NAVIGATION.length, " 个页面 · 数据来自已接入 API"] })]
 					})
 				]
 			}),

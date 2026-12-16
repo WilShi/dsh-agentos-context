@@ -352,7 +352,7 @@ export function OperationsConsole({
             onClick={event => { event.preventDefault(); navigate(item.id) }}
           ><span className="ops-nav-symbol" aria-hidden="true">{item.short}</span><span>{item.label}</span></a>)}
         </nav>
-        <div className="ops-sidebar-footer"><button type="button" className="ops-onboarding-button" onClick={() => showDialog({ kind: 'onboarding', step: 0 })}>Onboarding<span>全局引导</span></button><p>11 个页面 · 数据来自已接入 API</p></div>
+        <div className="ops-sidebar-footer"><button type="button" className="ops-onboarding-button" onClick={() => showDialog({ kind: 'onboarding', step: 0 })}>Onboarding<span>全局引导</span></button><p>{OPERATIONS_NAVIGATION.length} 个页面 · 数据来自已接入 API</p></div>
       </aside>
       <div className="ops-workspace">
         <header className="ops-topbar">

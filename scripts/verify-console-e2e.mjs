@@ -54,7 +54,7 @@ try {
   await page.locator('.ops-assistant-panel').waitFor()
   await page.locator('.ops-assistant-input input').fill('系统状态如何？')
   await page.getByRole('button', { name: '发送', exact: true }).click()
-  await page.waitForFunction(() => /密钥|模型|失败/.test(document.querySelector('.ops-assistant-list')?.textContent ?? ''), undefined, { timeout: 15000 })
+  await page.waitForFunction(() => /密钥|模型|失败/.test(document.querySelector('.ops-assistant-panel')?.textContent ?? ''), undefined, { timeout: 15000 })
   await page.getByRole('button', { name: /Onboarding/u }).click()
   await page.getByRole('dialog').waitFor()
   for (let index = 0; index < 3; index++) await page.getByRole('button', { name: '下一步', exact: true }).click()
