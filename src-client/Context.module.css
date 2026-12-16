@@ -25,7 +25,7 @@
 .knowledgeStatus strong { font-size:18px; line-height:24px; }
 .knowledgeStatus span { color:var(--dsw-alias-label-secondary); font-size:11px; }
 .searchTuning { display:flex; align-items:center; gap:6px; min-height:36px; color:var(--dsw-alias-label-secondary); font-size:11px; white-space:nowrap; }
-.toolbar .searchTuning input[type="range"] { flex:0 0 90px; min-width:90px; padding:0; border:0; background:transparent; }
+.toolbar .searchTuning input[type="range"] { flex:0 0 90px; min-width:90px; padding:0; border:0; background:transparent; accent-color:var(--dsw-alias-brand-primary); }
 
 .scopeAction {
   min-height: 28px;
