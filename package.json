@@ -186,6 +186,9 @@
     "vitest": "^2.1.9"
   },
   "author": "agentos-context contributors",
+  "overrides": {
+    "sharp": "0.35.5"
+  },
   "peerDependenciesMeta": {
     "@melandlabs/opencontext": {
       "optional": true

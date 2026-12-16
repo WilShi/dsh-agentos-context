@@ -210,9 +210,12 @@ export class LibKnowledgeStore {
             throw Object.assign(new Error('knowledge command is not registered'), { code: 'COMMAND_NOT_REGISTERED' });
         }
         if (type === 'maintenance.knowledge.vectors' || (type === 'maintenance.knowledge.lexical' && typeof this.localWriter?.executeAsync === 'function')) return this.dispatchAsync(type, payload, readPath);
-        if (typeof this.localWriter?.enqueueSync === 'function') return this.localWriter.enqueueSync(command);
+        // Prefer the queuing dispatch (syncOnly:false): when a shared-coordinator async write is
+        // active, knowledge writes wait their turn instead of failing with WRITER_QUEUE_BUSY.
+        // Callers await the result, so read-after-write consistency is preserved.
         if (typeof this.localWriter?.dispatch === 'function') return this.localWriter.dispatch(command);
         if (typeof this.localWriter?.enqueue === 'function') return this.localWriter.enqueue(command);
+        if (typeof this.localWriter?.enqueueSync === 'function') return this.localWriter.enqueueSync(command);
         // Compatibility for the P0 injected writer seam. The callback is a
         // closed switch, not a caller-supplied mutation or SQL entry point.
         return this.localWriter.execute(command, () => {
