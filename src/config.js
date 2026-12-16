@@ -92,6 +92,7 @@ export const ConfigSchema = z.object({
     localEmbeddingModel: z.string().default("Xenova/multilingual-e5-small").volatile(),
     localEmbeddingDtype: z.string().default("int8").volatile(),
     localEmbeddingCacheDir: z.string().default("").volatile(),
+    localEmbeddingModelPath: z.string().default("").volatile(),
     allowRemoteModels: z.boolean().default(false).volatile(),
     allowModelDownloads: z.boolean().default(false).volatile(),
     apiKeyEnv: z.string().role("credential-ref").default("AGENTOS_CONTEXT_API_KEY"),
@@ -233,6 +234,9 @@ export function resolveConfig(patchConfig) {
     const envLocalEmbeddingCacheDir = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_CACHE_DIR");
     if (envLocalEmbeddingCacheDir !== undefined)
         fromEnv.localEmbeddingCacheDir = envLocalEmbeddingCacheDir;
+    const envLocalEmbeddingModelPath = envString("AGENTOS_CONTEXT_LOCAL_EMBEDDING_MODEL_PATH");
+    if (envLocalEmbeddingModelPath !== undefined)
+        fromEnv.localEmbeddingModelPath = envLocalEmbeddingModelPath;
     const envAllowRemoteModels = envBool("AGENTOS_CONTEXT_ALLOW_REMOTE_MODELS");
     if (envAllowRemoteModels !== undefined)
         fromEnv.allowRemoteModels = envAllowRemoteModels;
@@ -327,6 +331,7 @@ export function resolveConfig(patchConfig) {
         localEmbeddingModel: patchConfig?.localEmbeddingModel ?? fromEnv.localEmbeddingModel ?? "Xenova/multilingual-e5-small",
         localEmbeddingDtype: patchConfig?.localEmbeddingDtype ?? fromEnv.localEmbeddingDtype ?? "int8",
         localEmbeddingCacheDir: patchConfig?.localEmbeddingCacheDir ?? fromEnv.localEmbeddingCacheDir ?? "",
+        localEmbeddingModelPath: patchConfig?.localEmbeddingModelPath ?? fromEnv.localEmbeddingModelPath ?? "",
         allowRemoteModels: patchConfig?.allowRemoteModels ?? fromEnv.allowRemoteModels ?? false,
         allowModelDownloads: patchConfig?.allowModelDownloads ?? fromEnv.allowModelDownloads ?? false,
         embeddingModel: patchConfig?.embeddingModel ?? fromEnv.embeddingModel ?? DEFAULT_EMBEDDING_MODEL,

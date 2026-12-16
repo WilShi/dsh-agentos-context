@@ -125,3 +125,22 @@ test('local provider dispose releases the Transformers pipeline and cache',async
  await provider.dispose()
  assert.equal(disposed,1)
 })
+
+test('local provider wires localEmbeddingModelPath and cacheDir into transformers env for offline use',async()=>{
+ const env={}
+ const pipe=async(texts)=>({tolist:()=>texts.map(()=>[.1,.2])})
+ const provider=createEmbeddingProvider({}, {...base,embeddingProvider:'local',embeddingBaseUrl:'',localEmbeddingModelPath:'/models/e5',localEmbeddingCacheDir:'/cache/e5',allowModelDownloads:false}, {transformersLoader:async()=>({env,pipeline:async()=>pipe})})
+ await provider.embedQuery('hello')
+ assert.equal(env.localModelPath,'/models/e5')
+ assert.equal(env.cacheDir,'/cache/e5')
+ assert.equal(env.allowRemoteModels,false)
+ assert.equal(env.allowLocalModels,true)
+})
+
+test('resolveConfig resolves localEmbeddingModelPath from environment',async()=>{
+ process.env.AGENTOS_CONTEXT_LOCAL_EMBEDDING_MODEL_PATH='/env/models/e5'
+ try {
+  const resolved=resolveConfig({})
+  assert.equal(resolved.localEmbeddingModelPath,'/env/models/e5')
+ } finally { delete process.env.AGENTOS_CONTEXT_LOCAL_EMBEDDING_MODEL_PATH }
+})

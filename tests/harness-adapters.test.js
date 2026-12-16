@@ -30,7 +30,10 @@ async function fixture(options = {}) {
     logger: { info() {}, warn() {} }, credentials: { resolve: async () => undefined, describe: async () => ({ configured: false }) }, tools: { register() { return () => {} } }, agents: {}, agentDefaultModel: {}, systemPrompt: {}, llm: {}, sessions: { get() { return undefined } }, commands: { register() { return () => {} } }, skills: { register() { return () => {} } }, connection: { fetch: { register(route) { routes.push(route); return () => {} } } }, settings: { configure() { return () => {} } }, plugin() { return () => {} }, inject(_deps, fn) { fn(ctx); return () => {} }, on() { return () => {} }, effect(fn) { const dispose = fn(); effects.push(dispose); return dispose }, get(key) { if (key === 'commands') return this.commands; if (key === 'skill') return { register() { return () => {} } }; return this[key] },
   }
   const dbPath = path.join(dir, 'context.db'), knowledgeDbPath = path.join(dir, 'dsh-knowledge.db')
-  await apply(ctx, { contextDbPath: dbPath, enableKnowledge: true, enableInsights: false, capturePrompts: false, captureToolResults: false, autoSummarize: false, sourceAutoStart: false })
+  // This fixture verifies cross-adapter memory/knowledge/runtime SHARING, not embedding.
+  // BM25 keeps it deterministic and independent of local-model cache state; the local-embedding
+  // knowledge path is covered separately by verify-knowledge-semantic-e2e.mjs.
+  await apply(ctx, { contextDbPath: dbPath, enableKnowledge: true, enableInsights: false, capturePrompts: false, captureToolResults: false, autoSummarize: false, sourceAutoStart: false, embeddingProvider: 'off' })
   const saved = await dshCall(routes, 'memory/save', { scopeId: 'local', content: 'Harness atlas is green', kind: 'fact' })
   await dshCall(routes, 'document/upload', { scopeId: 'local', filename: 'atlas.md', mimeType: 'text/markdown', content: 'Harness knowledge atlas is green' })
   for (const dispose of effects.reverse()) if (typeof dispose === 'function') await dispose()

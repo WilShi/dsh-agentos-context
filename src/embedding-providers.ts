@@ -78,7 +78,7 @@ function createLocalProvider(config:any,options:ProviderOptions={}){
  const getPipe=()=>pipePromise??=(async()=>{
   try{
    const lib=await loader();const env=lib.env
-   if(env){env.allowRemoteModels=config.allowModelDownloads===true;env.allowLocalModels=true;if(config.localEmbeddingCacheDir)env.cacheDir=config.localEmbeddingCacheDir}
+   if(env){env.allowRemoteModels=config.allowModelDownloads===true;env.allowLocalModels=true;if(config.localEmbeddingCacheDir)env.cacheDir=config.localEmbeddingCacheDir;if(config.localEmbeddingModelPath)env.localModelPath=config.localEmbeddingModelPath}
    return await lib.pipeline('feature-extraction',model,{dtype:config.localEmbeddingDtype??'int8'})
   }catch(error:any){lastError={code:'LOCAL_EMBEDDING_UNAVAILABLE',message:'本地嵌入不可用：请安装 @huggingface/transformers，并按需允许模型下载。',cause:error?.message};pipePromise=undefined;throw error}
  })()
@@ -115,7 +115,7 @@ export function createEmbeddingProvider(ctx:ProviderContext,config:any,options:P
   return unavailable(mode,'EMBEDDING_DISABLED','未知嵌入提供器。')
  }
  const current=()=>{
-  const signature=JSON.stringify([config.embeddingProvider,config.embeddingBaseUrl,config.embeddingModel,config.localEmbeddingModel,config.localEmbeddingCacheDir,config.localEmbeddingDtype,config.allowRemoteModels,config.allowModelDownloads,config.apiKeyEnv,config.embeddingBatchSize,config.embeddingTimeoutMs])
+  const signature=JSON.stringify([config.embeddingProvider,config.embeddingBaseUrl,config.embeddingModel,config.localEmbeddingModel,config.localEmbeddingCacheDir,config.localEmbeddingModelPath,config.localEmbeddingDtype,config.allowRemoteModels,config.allowModelDownloads,config.apiKeyEnv,config.embeddingBatchSize,config.embeddingTimeoutMs])
   if(signature!==key){delegate=create({...config});delegates.add(delegate);key=signature}
   return delegate
  }
