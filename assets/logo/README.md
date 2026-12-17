@@ -22,7 +22,7 @@ tagline：个人上下文 · 受控自进化。
 ## 资产
 - context-mark.svg — 纯标志（青）。
 - context-lockup-light.svg / context-lockup-dark.svg — 标志+字标。
-- context-app-icon.svg — 1024 青底白标应用图标。
+- context-app-icon.svg — 应用图标（A · Orbit Depth 精致版）：Mac 规范 1024 画布内 824×824 连续圆角矩形居中（100px 透明边距，圆角≈185），青绿纵向渐变（顶 #35807A 底 #1D4B46）+ 加粗白色 Orbit 标志（弧 2.1/核心 3.1）+ 核心径向辉光 + 顶部高光 sheen。阴影由系统添加，不烘焙。与系统原生图标同尺寸（旧满铺 1024 偏大 24% 已修正）。
 - context-app-icon-1024.png / -256.png / context-mark-128.png — 位图。
 
 ## 代码集成
