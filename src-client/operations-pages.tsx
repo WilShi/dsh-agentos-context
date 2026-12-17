@@ -164,15 +164,16 @@ export function KnowledgePage({ contextApi, scopeId }: Pick<CommonPageProps, 'co
   )
 }
 
-export function MemoryPage({ contextApi, sessionId, onNavigate }: {
+export function MemoryPage({ contextApi, sessionId, scopeId, onNavigate }: {
   contextApi: ContextApi
   sessionId?: SessionId
+  scopeId: string
   onNavigate: (page: OperationsPage) => void
 }) {
   return (
     <div className="ops-page ops-embedded-page">
       <PageHeading title="记忆" description="查看与管理跨会话记忆、知识、关系图谱与待核对记录。" />
-      <ContextWorkbench api={contextApi} sessionId={sessionId} embedded onClose={() => onNavigate('overview')} />
+      <ContextWorkbench api={contextApi} sessionId={sessionId} scopeId={scopeId} embedded onClose={() => onNavigate('overview')} />
     </div>
   )
 }

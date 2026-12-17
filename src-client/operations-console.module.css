@@ -345,7 +345,7 @@
 
 
 /* ---- Assistant: Codex-style task workspace ---- */
-.ops-assistant-panel { display: flex; flex-direction: column; gap: 0; padding: 0; border: 0; background: transparent; box-shadow: none; height: calc(100dvh - 152px); min-height: 420px; }
+.ops-assistant-panel { display: flex; flex-direction: column; gap: 0; padding: 0; border: 0; background: transparent; box-shadow: none; height: calc(100dvh - 232px); min-height: 360px; }
 .ops-assistant-list { display: flex; flex-direction: column; gap: var(--sp-5); flex: 1; min-height: 0; max-height: none; overflow-y: auto; padding: var(--sp-5) var(--sp-4); scroll-behavior: smooth; }
 .ops-assistant-list > * { width: 100%; max-width: 800px; margin-inline: auto; }
 .ops-assistant-msg { display: flex; gap: var(--sp-3); max-width: 800px; animation: ops-fade .2s var(--ops-ease) both; }
@@ -424,7 +424,7 @@
   .ops-dialog { max-height: calc(100vh - 24px); }
   .ops-dialog-header, .ops-dialog-body { padding: var(--sp-4); }
   .ops-dialog-actions .ops-button { flex: 1 1 120px; }
-  .ops-assistant-panel { height: calc(100dvh - 120px); }
+  .ops-assistant-panel { height: calc(100dvh - 180px); min-height: 320px; }
   .ops-assistant-list { padding: var(--sp-4) var(--sp-3); }
   .ops-assistant-user .ops-assistant-msg-body { max-width: 85%; }
   .ops-assistant-input .ops-button { min-height: 44px; width: 44px; flex-basis: 44px; }

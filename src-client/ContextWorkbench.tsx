@@ -1009,6 +1009,8 @@ export interface ContextWorkbenchProps {
   onClose: () => void
   surface?: 'settings' | 'conversation'
   embedded?: boolean
+  /** Controlled scope from the host console (embedded mode follows the topbar scope). */
+  scopeId?: string
 }
 export function ContextWorkbench({
   api,
@@ -1016,6 +1018,7 @@ export function ContextWorkbench({
   onClose,
   surface = 'settings',
   embedded = false,
+  scopeId: externalScopeId,
 }: ContextWorkbenchProps) {
   const boot = useLoad(api, 'bootstrap:' + String(sessionId ?? ''), s =>
     api.bootstrap(sessionId ? String(sessionId) : undefined, s),
@@ -1074,6 +1077,9 @@ export function ContextWorkbench({
       setScopeId(ALL_SCOPES_ID)
     }
   }, [boot.data, orderedScopes, scopeId])
+  useEffect(() => {
+    if (embedded && externalScopeId) setScopeId(externalScopeId)
+  }, [embedded, externalScopeId])
   useLiveContextRefresh(scopedApi, scopeId)
   const selectedScope = displayedScopes.find(scope => scope.id === scopeId)
   const sessionScope = boot.data?.sessionScope

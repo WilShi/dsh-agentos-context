@@ -187,6 +187,17 @@ export function OperationsConsole({
     if (runtimeResource.data) dispatchRuntime({ type: 'synchronize', snapshot: runtimeResource.data })
   }, [runtimeResource.data])
   useEffect(() => {
+    if (!runtimeMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (target && !target.closest('.ops-runtime-summary')) setRuntimeMenuOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setRuntimeMenuOpen(false) }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onKeyDown) }
+  }, [runtimeMenuOpen])
+  useEffect(() => {
     const scopes = bootstrap.data?.scopes ?? []
     if (!scopes.length) { setScopeId(''); return }
     if (!scopes.some(scope => scope.id === scopeId)) {
@@ -326,7 +337,7 @@ export function OperationsConsole({
       case 'assistant': return <AssistantPage operationsApi={operationsApi} scopeId={scopeId} />
       case 'sources': return <SourcesPage {...pageProps} />
       case 'knowledge': return <KnowledgePage contextApi={contextApi} scopeId={scopeId} />
-      case 'memory': return <MemoryPage contextApi={contextApi} sessionId={sessionId} onNavigate={navigate} />
+      case 'memory': return <MemoryPage contextApi={contextApi} sessionId={sessionId} scopeId={scopeId} onNavigate={navigate} />
       case 'tasks': return <TasksPage {...pageProps} />
       case 'experiments': return <ExperimentsPage {...pageProps} runtimeState={runtime.state} onCandidate={(experiment, candidate, action) => showDialog({ kind: 'candidate', experiment, candidate, action })} />
       case 'evaluation': return <EvaluationPage {...pageProps} runtimeState={runtime.state} />

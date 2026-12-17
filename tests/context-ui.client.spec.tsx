@@ -2720,6 +2720,9 @@ describe('native context surfaces', () => {
         button(host, '先预览，不写库').click()
         await flushClientEffects()
       })
+      for (let i = 0; i < 60 && button(host, '按预览导入').disabled; i++) {
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+      }
       expect(button(host, '按预览导入').disabled).toBe(false)
     }
     await chooseImportFile(host, JSON.stringify([{ content: 'one', kind: 'fact' }]))
