@@ -98,6 +98,10 @@ app.whenReady().then(async () => {
   host = await createLocalHost({
     dataDir,
     ...(process.env.AGENTOS_DESKTOP_SCOPE ? { scopeId: process.env.AGENTOS_DESKTOP_SCOPE } : {}),
+    ...(process.env.AGENTOS_DESKTOP_GATEWAY_URL ? {
+      config: { distillBaseUrl: process.env.AGENTOS_DESKTOP_GATEWAY_URL, embeddingBaseUrl: process.env.AGENTOS_DESKTOP_GATEWAY_URL, apiKeyEnv: 'AGENTOS_CONTEXT_API_KEY', distillModel: process.env.AGENTOS_DESKTOP_MODEL || '', answerModel: process.env.AGENTOS_DESKTOP_MODEL || '', allowRemoteModels: true, embeddingProvider: 'off', sourceAutoStart: false },
+      credentials: { resolve: async () => process.env.AGENTOS_CONTEXT_API_KEY ? { value: process.env.AGENTOS_CONTEXT_API_KEY } : undefined, describe: async () => ({ configured: !!process.env.AGENTOS_CONTEXT_API_KEY }) },
+    } : {}),
     recoverySecretStore: createElectronRecoverySecretStore({ directory: path.join(dataDir, 'security') }),
     homeDirectory: process.env.AGENTOS_RECOMMENDED_HOME,
     directoryPicker: async ({ directoryIds }) => {

@@ -81,12 +81,12 @@ export function OverviewPage(props: CommonPageProps & {
     <div className="ops-page">
       <PageHeading title="总览" description="运行状态、存储健康与上下文图谱一览。" />
       <section className="ops-metric-grid" aria-label="真实运行指标">
-        <article className="ops-metric"><span>运行状态</span><strong>{props.runtime.state ?? '未接入'}</strong><small>{props.runtime.state ? 'revision ' + props.runtime.revision : '运行控制 RPC 未提供'}</small></article>
-        <article className="ops-metric"><span>记忆</span><strong>{health.data?.memories ?? '—'}</strong><small>ops/health 实时汇总</small></article>
-        <article className="ops-metric"><span>知识文档</span><strong>{health.data?.knowledgeDocuments ?? '—'}</strong><small>不以前端样例补齐</small></article>
+        <article className="ops-metric"><span>运行状态</span><strong>{props.runtime.state ?? '未接入'}</strong><small>{props.runtime.state ? '第 ' + props.runtime.revision + ' 版' : '运行控制未接入'}</small></article>
+        <article className="ops-metric"><span>记忆</span><strong>{health.data?.memories ?? '—'}</strong><small>实时汇总</small></article>
+        <article className="ops-metric"><span>知识文档</span><strong>{health.data?.knowledgeDocuments ?? '—'}</strong><small>真实数据</small></article>
         <article className="ops-metric"><span>存储完整性</span><strong>{health.data?.integrity?.ok === true ? '通过' : health.data?.integrity?.ok === false ? '异常' : '—'}</strong><small>{health.data?.status ?? '等待健康检查'}</small></article>
       </section>
-      <ResourceGate resource={health} integration="当前适配器未提供 ops/health；存储指标保持未知。">
+      <ResourceGate resource={health} integration="存储健康能力尚未接入，指标保持未知。">
         {data => <HealthPanel health={data} reload={health.reload} />}
       </ResourceGate>
       <section className="ops-panel ops-graph-panel">
@@ -108,7 +108,7 @@ function SourceConnectionsPage(props: CommonPageProps) {
   return (
     <div className="ops-page">
       <PageHeading title="来源" description="管理已授权的文件、网页与仓库来源，查看连接与同步状态。" />
-      <ResourceGate resource={connections} integration="sources/list RPC 未接入。" empty={{ title: '尚未配置授权来源', body: '在宿主配置中添加文件、Web、RSS 或 GitHub 来源后，连接会显示在这里。' }}>
+      <ResourceGate resource={connections} integration="接入来源查询后，这里会显示已授权的文件、网页与仓库来源。" empty={{ title: '尚未配置授权来源', body: '添加文件、网页、RSS 或 GitHub 来源后，连接会显示在这里。' }}>
         {items => <div className="ops-card-list">{items.map(source => <article className="ops-record-card" key={source.id}>
           <div className="ops-record-top"><StatusBadge value={source.type} /><StatusBadge value={source.status} /><StatusBadge value={source.mode} /></div>
           <h2>{source.location ?? source.id}</h2>
@@ -199,14 +199,14 @@ export function TasksPage(props: CommonPageProps) {
       <PageHeading title="任务" description="查看后台任务的运行状态与产出证据。" />
       <ResourceGate
         resource={tasks}
-        integration="现有 agentos-context/v1 RPC 没有任务列表或任务控制端点。接入 OperationsConsoleApi.listTasks 后才会显示真实任务。"
-        empty={{ title: '暂无任务', body: '宿主已接入任务查询，当前作用域没有任务。' }}
+        integration="接入任务查询后，这里会显示后台任务的运行状态与产出证据。"
+        empty={{ title: '暂无任务', body: '当前作用域还没有任务。' }}
       >
         {items => <div className="ops-card-list">{items.map(task => (
           <article className="ops-record-card" key={task.id}>
             <div className="ops-record-top"><StatusBadge value={task.status} /><time>{formatOperationsTime(task.updatedAt)}</time></div>
             <h2>{task.title}</h2>
-            <p>{task.detail ?? '宿主未提供任务详情。'}</p>
+            <p>{task.detail ?? '暂无更多详情。'}</p>
             <p className="ops-mono">任务 {task.id}{task.scopeId ? ' · ' + task.scopeId : ''}</p>
             <EvidenceLinks items={evidenceItemsToReferences(task)} onOpen={props.onEvidence} />
           </article>
@@ -264,8 +264,8 @@ export function ExperimentsPage(props: CommonPageProps & {
       ) : null}
       <ResourceGate
         resource={experiments}
-        integration="现有 RPC 没有实验、候选或灰度端点。需同时注入 listExperiments；写操作另需 candidateOperation。"
-        empty={{ title: '暂无进化实验', body: '宿主已接入实验查询，但当前作用域没有实验。' }}
+        integration="接入实验查询后，这里会显示候选改进的指标、灰度进度与回滚状态。"
+        empty={{ title: '暂无进化实验', body: '当前作用域还没有进化实验。' }}
       >
         {() => experiment ? (
           <div className="ops-experiment-layout">
@@ -345,7 +345,7 @@ export function EvaluationPage(props: CommonPageProps & { runtimeState: Operatio
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   if (!props.operationsApi?.evaluate) {
-    return <div className="ops-page"><PageHeading title="评测" description="模型回答与证据基线比较。" /><EmptyState title="评测 RPC 未接入" body="需要 agentos-context/v1/answer/evaluate；不会运行浏览器内的模拟模型。" /></div>
+    return <div className="ops-page"><PageHeading title="评测" description="模型回答与证据基线比较。" /><EmptyState title="评测能力尚未接入" body="接入后可在同一批证据上比较模型回答与基线。不会在浏览器内模拟模型。" /></div>
   }
   const submit = async () => {
     if (!query.trim() || !expectedAnswer.trim() || busy) return
@@ -377,7 +377,7 @@ export function EvaluationPage(props: CommonPageProps & { runtimeState: Operatio
         {error ? <div className={isPermissionError(error) ? 'ops-state ops-permission' : 'ops-state ops-error'} role="alert"><h2>{isPermissionError(error) ? '没有评测权限' : '评测失败'}</h2><p>{errorMessage(error)}</p></div> : null}
         <button type="button" className="ops-button ops-button-primary" disabled={busy || stopped || !query.trim() || !expectedAnswer.trim()} onClick={() => void submit()}>{busy ? '评测中…' : '运行真实评测'}</button>
       </section>
-      {result ? <EvaluationResultView result={result} onEvidence={props.onEvidence} /> : <EmptyState title="尚未运行评测" body="提交问题与期望答案后，这里会显示 RPC 返回的候选、基线和证据。空结果不会被样例填充。" />}
+      {result ? <EvaluationResultView result={result} onEvidence={props.onEvidence} /> : <EmptyState title="尚未运行评测" body="提交问题与期望答案后，这里会显示模型候选、基线与证据。空结果不会用样例填充。" />}
     </div>
   )
 }
@@ -401,12 +401,12 @@ export function DecisionsPage(props: CommonPageProps & {
     <div className="ops-page">
       <PageHeading title="通知与决定" description="处理待决操作并查看历史决定记录。" />
       <section className="ops-panel"><div className="ops-section-heading"><h2>通知</h2>{notifications.data ? <StatusBadge value="count" label={String(notifications.data.length) + ' 条'} /> : null}</div>
-        <ResourceGate resource={notifications} integration="现有 RPC 没有通知流。需接入 listNotifications。" empty={{ title: '暂无通知', body: '通知适配器已接入，当前没有通知。' }}>
+        <ResourceGate resource={notifications} integration="接入通知能力后，这里会显示系统通知。" empty={{ title: '暂无通知', body: '当前没有通知。' }}>
           {items => <div className="ops-card-list">{items.map(item => <article className="ops-record-row" key={item.id}><div><StatusBadge value={item.severity ?? 'info'} /><h3>{item.title}</h3><p>{item.body ?? '无正文'}</p><time>{formatOperationsTime(item.createdAt)}</time></div>{item.decisionId ? <span className="ops-mono">决定 {item.decisionId}</span> : null}</article>)}</div>}
         </ResourceGate>
       </section>
       <section className="ops-panel"><div className="ops-section-heading"><h2>决定与历史</h2>{decisions.data ? <StatusBadge value="count" label={String(decisions.data.filter(item => item.status === 'pending').length) + ' 待决定'} /> : null}</div>
-        <ResourceGate resource={decisions} integration="现有 RPC 没有决定收件箱或决定历史。需接入 listDecisions；审批另需 decide。" empty={{ title: '暂无决定记录', body: '决定适配器已接入，当前没有待决或历史记录。' }}>
+        <ResourceGate resource={decisions} integration="接入决定收件箱后，这里会显示待决操作与历史决定。" empty={{ title: '暂无决定记录', body: '当前没有待决或历史决定。' }}>
           {items => <div className="ops-card-list">{items.map(item => <article className="ops-record-card" key={item.id}><div className="ops-record-top"><StatusBadge value={item.status} /><time>{formatOperationsTime(item.decidedAt ?? item.createdAt)}</time></div><h3>{item.title}</h3><p>{item.reason ?? (item.status === 'pending' ? '等待决定' : '未提供决定理由')}</p><p className="ops-mono">{item.id}{item.actor ? ' · ' + item.actor : ''}</p><EvidenceLinks items={item.evidence} onOpen={props.onEvidence} />{item.status === 'pending' ? <div className="ops-action-row"><button type="button" className="ops-button" disabled={!props.operationsApi?.decide} onClick={() => props.onDecision(item, 'approved')}>批准</button><button type="button" className="ops-button ops-button-danger" disabled={!props.operationsApi?.decide} onClick={() => props.onDecision(item, 'rejected')}>拒绝</button></div> : null}</article>)}</div>}
         </ResourceGate>
       </section>
@@ -435,11 +435,11 @@ export function PrivacyPage(props: CommonPageProps) {
       <PageHeading title="隐私与审计" description="查看存储健康、变更记录与备份。" />
       <ResourceGate resource={health} integration="ops/health 未接入。">{data => <HealthPanel health={data} reload={health.reload} />}</ResourceGate>
       <section className="ops-panel"><div className="ops-section-heading"><div><h2>备份</h2><p>ops/backup 在服务端创建真实备份；浏览器不伪造下载文件。</p></div><button type="button" className="ops-button" disabled={!props.operationsApi?.backup || backupBusy} onClick={() => void backup()}>{backupBusy ? '正在备份…' : '创建备份'}</button></div>
-        {!props.operationsApi?.backup ? <p className="ops-muted">备份 RPC 未接入。</p> : null}
+        {!props.operationsApi?.backup ? <p className="ops-muted">备份能力尚未接入。</p> : null}
         {backupError ? <div className="ops-state ops-error" role="alert"><p>{errorMessage(backupError)}</p></div> : null}
         {backupResult ? <dl className="ops-definition-grid"><div><dt>备份 ID</dt><dd>{String(backupResult.backupId ?? '未提供')}</dd></div><div><dt>已提交</dt><dd>{String(backupResult.committed ?? '未提供')}</dd></div><div><dt>创建时间</dt><dd>{formatOperationsTime(typeof backupResult.createdAt === 'number' ? backupResult.createdAt : null)}</dd></div><div><dt>服务端路径</dt><dd className="ops-break-anywhere">{String(backupResult.path ?? '未提供')}</dd></div></dl> : null}
       </section>
-      <section className="ops-panel"><div className="ops-section-heading"><div><h2>审计记录</h2><p>{props.operationsApi?.listAudit ? '宿主审计适配器' : 'ContextApi.changes 上下文变更'}</p></div></div>
+      <section className="ops-panel"><div className="ops-section-heading"><div><h2>审计记录</h2><p>操作与变更历史</p></div></div>
         <ResourceGate resource={audit} integration="审计 API 未接入。" empty={{ title: '暂无审计记录', body: '当前作用域没有服务端变更记录。' }}>
           {items => <div className="ops-card-list">{items.map(item => <article className="ops-record-row" key={item.id}><div><StatusBadge value={item.action} /><p className="ops-mono">{item.targetId} · revision {item.revision ?? '未提供'}</p><p>{item.reason ?? '未提供原因'}</p><time>{formatOperationsTime(item.at)}</time></div><EvidenceLinks items={item.evidence ?? [{ id: item.targetId, content: item.reason, state: item.action }]} onOpen={props.onEvidence} /></article>)}</div>}
         </ResourceGate>
@@ -459,16 +459,16 @@ export function ModelsPage(props: CommonPageProps & {
   return (
     <div className="ops-page">
       <PageHeading title="模型" description="查看已配置的模型提供方、模型与健康状态。" />
-      <ResourceGate resource={models} integration="models RPC 未接入。" empty={{ title: '没有模型', body: '模型服务已响应，但没有可用模型。' }}>
+      <ResourceGate resource={models} integration="接入模型服务后，这里会显示提供方、模型与健康状态。" empty={{ title: '没有模型', body: '模型服务已响应，但没有可用模型。' }}>
         {data => {
           const providers = data.providers ?? []
           const names = data.models ?? []
           if (!providers.length && !names.length && !(data.items?.length)) {
-            return <EmptyState title="没有可用模型" body={data.keyConfigured === false ? '模型密钥尚未配置。请在宿主凭据设置中完成配置；控制台不会收集或显示密钥。' : '提供商与模型列表均为空。'} />
+            return <EmptyState title="没有可用模型" body={data.keyConfigured === false ? '模型密钥尚未配置。请在凭据设置中完成配置；控制台不会收集或显示密钥。' : '提供商与模型列表均为空。'} />
           }
           return <>
             {data.error ? <div className={isPermissionError({ code: data.error }) ? 'ops-state ops-permission' : 'ops-state ops-error'} role="alert"><h2>模型服务返回错误</h2><p>{data.hint ?? data.error}</p>{data.applyUrl?.startsWith('https://') ? <a href={data.applyUrl} target="_blank" rel="noreferrer">打开模型权限申请</a> : null}</div> : null}
-            <dl className="ops-definition-grid ops-model-summary"><div><dt>密钥已配置</dt><dd>{data.keyConfigured === undefined ? '旧路由未提供' : data.keyConfigured ? '是' : '否'}</dd></div><div><dt>配置模型</dt><dd>{data.configured ?? '未固定'}</dd></div><div><dt>自动模型</dt><dd>{data.auto ?? '未提供'}</dd></div><div><dt>Embedding Base URL</dt><dd>{data.embeddingBaseUrl ?? '未提供'}</dd></div></dl>
+            <dl className="ops-definition-grid ops-model-summary"><div><dt>密钥已配置</dt><dd>{data.keyConfigured === undefined ? '未知' : data.keyConfigured ? '是' : '否'}</dd></div><div><dt>配置模型</dt><dd>{data.configured ?? '未固定'}</dd></div><div><dt>自动模型</dt><dd>{data.auto ?? '未提供'}</dd></div><div><dt>Embedding Base URL</dt><dd>{data.embeddingBaseUrl ?? '未提供'}</dd></div></dl>
             {names.length ? <section className="ops-panel"><h2>网关模型</h2><div className="ops-tag-list">{names.map(name => <span className="ops-badge" key={name}>{name}</span>)}</div></section> : null}
             <div className="ops-card-list">{providers.map(provider => <article className="ops-record-card" key={provider.id}><div className="ops-record-top"><StatusBadge value={provider.status} /><StatusBadge value={provider.kind} /></div><h2>{provider.label}</h2><p className="ops-mono">{provider.id}</p><dl className="ops-definition-grid"><div><dt>健康</dt><dd>{provider.health.status}</dd></div><div><dt>延迟</dt><dd>{provider.health.latencyMs === null ? '未提供' : provider.health.latencyMs + ' ms'}</dd></div><div><dt>检查时间</dt><dd>{formatOperationsTime(provider.health.checkedAt)}</dd></div><div><dt>退役状态</dt><dd>{provider.retirement?.state ?? '未退役'}</dd></div></dl><div className="ops-tag-list">{provider.models.map(model => <span className="ops-badge" key={provider.id + ':' + model.id}>{model.id} · {model.version}{model.versionPinned ? ' · pinned' : ''}</span>)}</div>{provider.health.error ? <p className="ops-inline-error">{provider.health.error}</p> : null}<EvidenceLinks items={providerEvidence(provider)} onOpen={props.onEvidence} /><div className="ops-action-row"><button type="button" className="ops-button ops-button-danger" disabled={!props.operationsApi?.retireProvider || provider.status === 'retired' || provider.status === 'retiring'} title={!props.operationsApi?.retireProvider ? 'models/retire 未接入' : '退役提供商'} onClick={() => props.onRetire(provider)}>退役提供商</button></div></article>)}</div>
           </>
@@ -508,7 +508,7 @@ export function DevicesSettingsPage(props: CommonPageProps & {
     <div className="ops-page">
       <PageHeading title="设备与设置" description="管理已注册设备与控制台显示偏好。" />
       <section className="ops-panel"><div className="ops-section-heading"><div><h2>当前浏览器</h2><p>这是浏览器实时连接信息，不是服务端注册设备。</p></div><StatusBadge value={online === false ? 'offline' : 'active'} label={online === null ? '未知' : online ? '在线' : '离线'} /></div></section>
-      <section className="ops-panel"><h2>已注册设备</h2><ResourceGate resource={devices} integration="现有 RPC 没有 DeviceRoster 查询端点。需接入 listDevices；不会把当前浏览器冒充为已注册设备。" empty={{ title: '没有已注册设备', body: '设备适配器已接入，返回的 roster 为空。' }}>
+      <section className="ops-panel"><h2>已注册设备</h2><ResourceGate resource={devices} integration="接入设备查询后，这里会显示已注册设备。不会把当前浏览器冒充为已注册设备。" empty={{ title: '没有已注册设备', body: '设备适配器已接入，返回的 roster 为空。' }}>
         {items => <div className="ops-card-list">{items.map(device => <article className="ops-record-row" key={device.deviceId}><div><StatusBadge value={device.status} /><h3>{device.deviceId}</h3><p>{device.scope} · generation {device.deviceGeneration} · roster epoch {device.rosterEpoch}</p><p>撤销计数 {device.revocationCounter} · 有效期 {formatOperationsTime(device.notAfter)}</p></div></article>)}</div>}
       </ResourceGate></section>
       <section className="ops-panel ops-form-panel"><div className="ops-section-heading"><div><h2>控制台偏好</h2><p>仅保存 UI 偏好，不改变宿主运行状态、模型或隐私配置。</p></div></div>
@@ -560,7 +560,7 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
   return (
     <div className="ops-page">
       <PageHeading title="智能助手" description="用一句话完成记忆、知识与状态操作；写入与删除会先请你确认。" />
-      {!operationsApi?.assistantChat ? <div className="ops-state ops-permission" role="alert"><h2>助手未接入</h2><p>宿主未提供 assistant/chat 适配器。</p></div> : null}
+      {!operationsApi?.assistantChat ? <div className="ops-state ops-permission" role="alert"><h2>助手未接入</h2><p>接入助手能力后，可用自然语言操作记忆、知识与状态。</p></div> : null}
       <section className="ops-panel ops-assistant-panel">
         <div className="ops-assistant-list" ref={listRef} aria-label="助手对话" aria-live="polite">
           {messages.length === 0 && !busy ? (

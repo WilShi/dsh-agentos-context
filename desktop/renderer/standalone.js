@@ -52134,7 +52134,7 @@ function OverviewPage(props) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "运行状态" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: props.runtime.state ?? "未接入" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: props.runtime.state ? "revision " + props.runtime.revision : "运行控制 RPC 未提供" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: props.runtime.state ? "第 " + props.runtime.revision + " 版" : "运行控制未接入" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
@@ -52142,7 +52142,7 @@ function OverviewPage(props) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "记忆" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: health.data?.memories ?? "—" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "ops/health 实时汇总" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "实时汇总" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
@@ -52150,7 +52150,7 @@ function OverviewPage(props) {
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "知识文档" }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: health.data?.knowledgeDocuments ?? "—" }),
-							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "不以前端样例补齐" })
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("small", { children: "真实数据" })
 						]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", {
@@ -52165,7 +52165,7 @@ function OverviewPage(props) {
 			}),
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 				resource: health,
-				integration: "当前适配器未提供 ops/health；存储指标保持未知。",
+				integration: "存储健康能力尚未接入，指标保持未知。",
 				children: (data) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(HealthPanel, {
 					health: data,
 					reload: health.reload
@@ -52203,10 +52203,10 @@ function SourceConnectionsPage(props) {
 			description: "管理已授权的文件、网页与仓库来源，查看连接与同步状态。"
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 			resource: connections,
-			integration: "sources/list RPC 未接入。",
+			integration: "接入来源查询后，这里会显示已授权的文件、网页与仓库来源。",
 			empty: {
 				title: "尚未配置授权来源",
-				body: "在宿主配置中添加文件、Web、RSS 或 GitHub 来源后，连接会显示在这里。"
+				body: "添加文件、网页、RSS 或 GitHub 来源后，连接会显示在这里。"
 			},
 			children: (items) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "ops-card-list",
@@ -52351,10 +52351,10 @@ function TasksPage(props) {
 			description: "查看后台任务的运行状态与产出证据。"
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 			resource: tasks,
-			integration: "现有 agentos-context/v1 RPC 没有任务列表或任务控制端点。接入 OperationsConsoleApi.listTasks 后才会显示真实任务。",
+			integration: "接入任务查询后，这里会显示后台任务的运行状态与产出证据。",
 			empty: {
 				title: "暂无任务",
-				body: "宿主已接入任务查询，当前作用域没有任务。"
+				body: "当前作用域还没有任务。"
 			},
 			children: (items) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 				className: "ops-card-list",
@@ -52366,7 +52366,7 @@ function TasksPage(props) {
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(StatusBadge, { value: task.status }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("time", { children: formatOperationsTime(task.updatedAt) })]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: task.title }),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: task.detail ?? "宿主未提供任务详情。" }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: task.detail ?? "暂无更多详情。" }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 							className: "ops-mono",
 							children: [
@@ -52425,10 +52425,10 @@ function ExperimentsPage(props) {
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 				resource: experiments,
-				integration: "现有 RPC 没有实验、候选或灰度端点。需同时注入 listExperiments；写操作另需 candidateOperation。",
+				integration: "接入实验查询后，这里会显示候选改进的指标、灰度进度与回滚状态。",
 				empty: {
 					title: "暂无进化实验",
-					body: "宿主已接入实验查询，但当前作用域没有实验。"
+					body: "当前作用域还没有进化实验。"
 				},
 				children: () => experiment ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "ops-experiment-layout",
@@ -52650,8 +52650,8 @@ function EvaluationPage(props) {
 			title: "评测",
 			description: "模型回答与证据基线比较。"
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
-			title: "评测 RPC 未接入",
-			body: "需要 agentos-context/v1/answer/evaluate；不会运行浏览器内的模拟模型。"
+			title: "评测能力尚未接入",
+			body: "接入后可在同一批证据上比较模型回答与基线。不会在浏览器内模拟模型。"
 		})]
 	});
 	const submit = async () => {
@@ -52751,7 +52751,7 @@ function EvaluationPage(props) {
 				onEvidence: props.onEvidence
 			}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
 				title: "尚未运行评测",
-				body: "提交问题与期望答案后，这里会显示 RPC 返回的候选、基线和证据。空结果不会被样例填充。"
+				body: "提交问题与期望答案后，这里会显示模型候选、基线与证据。空结果不会用样例填充。"
 			})
 		]
 	});
@@ -52776,10 +52776,10 @@ function DecisionsPage(props) {
 					}) : null]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 					resource: notifications,
-					integration: "现有 RPC 没有通知流。需接入 listNotifications。",
+					integration: "接入通知能力后，这里会显示系统通知。",
 					empty: {
 						title: "暂无通知",
-						body: "通知适配器已接入，当前没有通知。"
+						body: "当前没有通知。"
 					},
 					children: (items) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "ops-card-list",
@@ -52808,10 +52808,10 @@ function DecisionsPage(props) {
 					}) : null]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 					resource: decisions,
-					integration: "现有 RPC 没有决定收件箱或决定历史。需接入 listDecisions；审批另需 decide。",
+					integration: "接入决定收件箱后，这里会显示待决操作与历史决定。",
 					empty: {
 						title: "暂无决定记录",
-						body: "决定适配器已接入，当前没有待决或历史记录。"
+						body: "当前没有待决或历史决定。"
 					},
 					children: (items) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "ops-card-list",
@@ -52904,7 +52904,7 @@ function PrivacyPage(props) {
 					}),
 					!props.operationsApi?.backup ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 						className: "ops-muted",
-						children: "备份 RPC 未接入。"
+						children: "备份能力尚未接入。"
 					}) : null,
 					backupError ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 						className: "ops-state ops-error",
@@ -52929,7 +52929,7 @@ function PrivacyPage(props) {
 				className: "ops-panel",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "ops-section-heading",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "审计记录" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: props.operationsApi?.listAudit ? "宿主审计适配器" : "ContextApi.changes 上下文变更" })] })
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "审计记录" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "操作与变更历史" })] })
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 					resource: audit,
 					integration: "审计 API 未接入。",
@@ -52984,7 +52984,7 @@ function ModelsPage(props) {
 			description: "查看已配置的模型提供方、模型与健康状态。"
 		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 			resource: models,
-			integration: "models RPC 未接入。",
+			integration: "接入模型服务后，这里会显示提供方、模型与健康状态。",
 			empty: {
 				title: "没有模型",
 				body: "模型服务已响应，但没有可用模型。"
@@ -52994,7 +52994,7 @@ function ModelsPage(props) {
 				const names = data.models ?? [];
 				if (!providers.length && !names.length && !data.items?.length) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EmptyState, {
 					title: "没有可用模型",
-					body: data.keyConfigured === false ? "模型密钥尚未配置。请在宿主凭据设置中完成配置；控制台不会收集或显示密钥。" : "提供商与模型列表均为空。"
+					body: data.keyConfigured === false ? "模型密钥尚未配置。请在凭据设置中完成配置；控制台不会收集或显示密钥。" : "提供商与模型列表均为空。"
 				});
 				return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					data.error ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -53014,7 +53014,7 @@ function ModelsPage(props) {
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("dl", {
 						className: "ops-definition-grid ops-model-summary",
 						children: [
-							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "密钥已配置" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: data.keyConfigured === void 0 ? "旧路由未提供" : data.keyConfigured ? "是" : "否" })] }),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "密钥已配置" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: data.keyConfigured === void 0 ? "未知" : data.keyConfigured ? "是" : "否" })] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "配置模型" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: data.configured ?? "未固定" })] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "自动模型" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: data.auto ?? "未提供" })] }),
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "Embedding Base URL" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: data.embeddingBaseUrl ?? "未提供" })] })
@@ -53147,7 +53147,7 @@ function DevicesSettingsPage(props) {
 				className: "ops-panel",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "已注册设备" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResourceGate, {
 					resource: devices,
-					integration: "现有 RPC 没有 DeviceRoster 查询端点。需接入 listDevices；不会把当前浏览器冒充为已注册设备。",
+					integration: "接入设备查询后，这里会显示已注册设备。不会把当前浏览器冒充为已注册设备。",
 					empty: {
 						title: "没有已注册设备",
 						body: "设备适配器已接入，返回的 roster 为空。"
@@ -53390,7 +53390,7 @@ function AssistantPage({ operationsApi, scopeId }) {
 			!operationsApi?.assistantChat ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "ops-state ops-permission",
 				role: "alert",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "助手未接入" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "宿主未提供 assistant/chat 适配器。" })]
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "助手未接入" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "接入助手能力后，可用自然语言操作记忆、知识与状态。" })]
 			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 				className: "ops-panel ops-assistant-panel",
