@@ -35,26 +35,28 @@ function copyPackage(name) {
   for (const dependency of new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {})])) copyPackage(dependency)
 }
 copyPackage('@deepseek-ai/dsh-credentials')
-await bundleDsh({ entryPoints: [runtime + '/src/browser-auth.ts', runtime + '/src/client/rpc.ts', runtime + '/src/http-bridge.ts'], outdir: runtime + '/built', bundle: true, format: 'esm', platform: 'node', target: 'node22', external: ['@deepseek-ai/*', 'node:*'] })
-const { BrowserAuth } = await import(runtime + '/built/browser-auth.js')
+await bundleDsh({ entryPoints: [runtime + '/src/authentication.ts', runtime + '/src/client/rpc.ts', runtime + '/src/http-bridge.ts'], outdir: runtime + '/built', bundle: true, format: 'esm', platform: 'node', target: 'node22', external: ['@deepseek-ai/*', 'node:*'] })
+const { ConnectionAuthentication } = await import(runtime + '/built/authentication.js')
 const { createWebConnectionRpc } = await import(runtime + '/built/client/rpc.js')
 const { bridge } = await import(runtime + '/built/http-bridge.js')
 
-const records = new Map()
-const credentials = { modifyRecord: async (key, update) => {
-  const current = records.get(key)
-  const next = await update(current)
-  if (next === undefined) return current
-  records.set(key, next)
-  return next
-} }
 const useTlsCa = process.env.AGENTOS_CONNECTION_TLS_CA === '1'
 const useTls = process.env.AGENTOS_CONNECTION_TLS === '1' || useTlsCa
 const ctx = new Context()
 const routes = []
 ctx.provide('webServer', { host: '127.0.0.1', protocol: useTls ? 'https:' : 'http:', register(route) { routes.push(route); return () => {} } })
-const auth = await BrowserAuth.create(ctx.root, credentials, 30)
-const connection = new HostConnectionService(ctx, [], auth)
+// DSH 0.3.0: ConnectionAuthentication is a Service; HostConnectionService reads it
+// from ctx and takes (ctx, trustedHosts). Credential issuance moved out of this
+// package (authenticatedUrl/authorizeIndex removed); a provider admits the owner.
+const auth = new ConnectionAuthentication(ctx)
+const connection = new HostConnectionService(ctx, [])
+const OWNER_COOKIE = 'agentos_owner_token=owner-test'
+auth.register({ authenticate: request => {
+  const headers = request.headers
+  const raw = headers instanceof Headers ? headers.get('cookie') : headers.cookie
+  const cookie = Array.isArray(raw) ? raw.join('; ') : String(raw ?? '')
+  return cookie.includes(OWNER_COOKIE) ? connection.browserPeer : undefined
+} })
 const handler = createContextRpcHandler({ service: {}, runtime: { snapshot: () => ({ state: 'Running', revision: 7, updatedAt: '2026-01-01T00:00:00.000Z' }) }, config: { scopeId: 'local' } })
 const route = createContextRpcRoute('runtime/get', async (endpoint, payload, signal, transport) => {
   try { return { ok: true, value: await handler(endpoint, payload, signal, transport) } }
@@ -86,7 +88,7 @@ try {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
   }
   const handler = async (req, res) => {
-    if (req.url === '/' || req.url?.startsWith('/?')) { connection.authorizeIndex(req, res, useTls); return }
+    if (req.url === '/' || req.url?.startsWith('/?')) { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('context'); return }
     if (req.url?.startsWith('/api/')) {
       const admission = connection.admit(req)
       if ('rejection' in admission) { res.writeHead(admission.rejection); res.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden'); return }
@@ -100,11 +102,9 @@ try {
   const baseUrl = (useTls ? 'https' : 'http') + '://localhost:' + server.address().port + '/'
   dispatcher = useTlsCa ? new UndiciAgent({ connect: { ca: fs.readFileSync(tlsDir + '/ca.crt') } }) : null
   const fetchCarrier = (input, init = {}) => fetch(input, { ...init, ...(dispatcher ? { dispatcher } : {}) })
-  const tokenResponse = await fetchCarrier(connection.authenticatedUrl(baseUrl), { redirect: 'manual' })
-  assert.equal(tokenResponse.status, 303)
-  const setCookie = tokenResponse.headers.get('set-cookie')
-  if (useTls) assert.match(setCookie, /; Secure\b/u)
-  const cookie = setCookie.split(';', 1)[0]
+  // DSH 0.3.0 issues credentials via authentication plugins (authenticatedUrl removed);
+  // the worker presents the owner credential the registered provider accepts.
+  const cookie = OWNER_COOKIE
   const rpc = createWebConnectionRpc((input, init) => fetchCarrier(new URL(input, baseUrl), { ...init, headers: { ...init.headers, cookie } }))
   const result = await rpc.call('/api', 'agentos-context/v1/runtime/get', {})
   assert.equal(result.ok, true)
@@ -122,7 +122,7 @@ try {
   assert.equal(connection.admit({ headers: { host: 'evil.example', cookie } }).rejection, 403)
   assert.equal(connection.admit({ headers: { host: authority, origin: 'https://evil.example', cookie } }).rejection, 403)
   assert.equal(connection.admit({ headers: { host: authority } }).rejection, 401)
-  console.log(JSON.stringify({ ok: true, cookieIssued: true, ownerPeer: 'owner', runtime: result.value.state, revision: result.value.revision, nonOwnerStatus: forbidden.status, noCookieStatus: noCookie.status, malformedStatus: malformed.status, badHostStatus: 403, badOriginStatus: 403, rpcEnvelope: true, exactRoute: true, secureCookie: useTls, selfSignedFixture: useTls && !useTlsCa, caSignedFixture: useTlsCa, certificateVerification: useTlsCa ? 'ca-chain' : useTls ? 'self-signed-test-only' : 'not-applicable', productionTls: false }))
+  console.log(JSON.stringify({ ok: true, credential: 'provider-owner-cookie', ownerPeer: 'owner', runtime: result.value.state, revision: result.value.revision, nonOwnerStatus: forbidden.status, noCookieStatus: noCookie.status, malformedStatus: malformed.status, badHostStatus: 403, badOriginStatus: 403, rpcEnvelope: true, exactRoute: true, selfSignedFixture: useTls && !useTlsCa, caSignedFixture: useTlsCa, certificateVerification: useTlsCa ? 'ca-chain' : useTls ? 'self-signed-test-only' : 'not-applicable', productionTls: false }))
 } finally {
   await disposeRoute()
   await nonOwner?.dispose()

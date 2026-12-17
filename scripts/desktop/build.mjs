@@ -132,6 +132,7 @@ export async function buildDesktop(options) {
       unpack: '**/{vision-ocr,*.node,*.dylib,*.so,*.dll,document-parser-worker*.mjs}',
     },
     overwrite: true, prune: false, appBundleId: 'com.wilshi.agentos-context', appCategoryType: 'public.app-category.productivity',
+    icon: path.join(ROOT, target.os === 'darwin' ? 'assets/logo/context.icns' : 'assets/logo/context.ico'),
   })
   const appPath = target.os === 'darwin' && !packagePath.endsWith('.app') ? path.join(packagePath, 'AgentOS Context.app') : packagePath
   await assertRootPackage('after-packager')
