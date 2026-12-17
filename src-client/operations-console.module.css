@@ -83,7 +83,8 @@
 /* ---- Sidebar ---- */
 .ops-sidebar { width: 240px; flex: 0 0 240px; height: 100vh; position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-3) var(--sp-4); background: var(--ops-sidebar); color: var(--ops-sidebar-text); border-right: 1px solid #17201E; z-index: 20; overflow-y: auto; }
 .ops-brand { display: flex; gap: 10px; align-items: center; min-height: 60px; margin: 0 calc(-1 * var(--sp-3)); padding: var(--sp-4) var(--sp-4); border-bottom: 1px solid var(--ops-sidebar-border); }
-.ops-brand strong { display: block; color: #F3F7F5; font-size: 13px; font-weight: var(--fw-semi); letter-spacing: .02em; }
+.ops-brand-mark { display: inline-flex; color: #7FB5B0; flex: none; }
+.ops-brand strong { display: block; color: #F3F7F5; font-size: 16px; font-weight: var(--fw-semi); letter-spacing: -0.01em; }
 .ops-brand small { display: block; margin-top: 3px; color: var(--ops-sidebar-muted); font-size: var(--fs-meta); }
 .ops-primary-navigation { display: grid; gap: 2px; }
 .ops-nav-link { position: relative; min-height: 36px; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--r-control); color: var(--ops-sidebar-text); font-size: 13px; font-weight: var(--fw-medium); transition: background .15s var(--ops-ease), color .15s var(--ops-ease); }

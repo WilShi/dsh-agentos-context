@@ -48,6 +48,7 @@ import {
 import operationsConsoleStyles from './operations-console.module.css'
 import { DirectoryAuthorization } from './operations-directory-authorization.tsx'
 import { NAV_ICONS, IconMenu, IconClose } from './icons.tsx'
+import { LogoMark } from './logo.tsx'
 
 export { OPERATIONS_NAVIGATION } from './operations-navigation.ts'
 export type { OperationsPage } from './operations-navigation.ts'
@@ -355,7 +356,7 @@ export function OperationsConsole({
       <a className="ops-skip-link" href="#operations-main">跳到主要内容</a>
       {mobileNavigation ? <button type="button" className="ops-navigation-backdrop" aria-label="关闭导航" onClick={() => setMobileNavigation(false)} /> : null}
       <aside className={mobileNavigation ? 'ops-sidebar ops-sidebar-open' : 'ops-sidebar'} aria-label="控制台侧栏">
-        <div className="ops-brand"><div><strong>CONTEXT / RSI</strong><small>个人上下文 · 受控自进化</small></div></div>
+        <div className="ops-brand"><span className="ops-brand-mark"><LogoMark size={26} /></span><div><strong>Context</strong><small>个人上下文 · 受控自进化</small></div></div>
         <nav className="ops-primary-navigation" aria-label="一级导航">
           {OPERATIONS_NAVIGATION.map(item => <a
             key={item.id}

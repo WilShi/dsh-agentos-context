@@ -14,5 +14,6 @@ test('operations console preserves the approved visual grammar and structural st
   assert.deepEqual([...new Set(used)].filter(name => !defined.has(name)).sort(), [])
   for (const dynamicClass of ['ops-experiment-item', 'ops-metric-grid', 'ops-record-card', 'ops-answer-comparison', 'ops-graph-panel']) assert.ok(defined.has(dynamicClass), dynamicClass)
   assert.match(css, /\.ops-metric > strong \{[^}]*display: block/u)
-  assert.match(consoleSource, /CONTEXT \/ RSI/u)
+  assert.match(consoleSource, /LogoMark/u)
+  assert.match(consoleSource, /<strong>Context<\/strong>/u)
 })
