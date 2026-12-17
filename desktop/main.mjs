@@ -97,6 +97,7 @@ app.whenReady().then(async () => {
   const dataDir = process.env.AGENTOS_DESKTOP_DATA_DIR ?? path.join(app.getPath('userData'), 'context')
   host = await createLocalHost({
     dataDir,
+    ...(process.env.AGENTOS_DESKTOP_SCOPE ? { scopeId: process.env.AGENTOS_DESKTOP_SCOPE } : {}),
     recoverySecretStore: createElectronRecoverySecretStore({ directory: path.join(dataDir, 'security') }),
     homeDirectory: process.env.AGENTOS_RECOMMENDED_HOME,
     directoryPicker: async ({ directoryIds }) => {
