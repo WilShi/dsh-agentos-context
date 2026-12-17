@@ -73,10 +73,27 @@ export function recordsFromMemories(memories: ContextMemory[]): SourceRecord[] {
 
 export function formatOperationsTime(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '时间未提供'
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  }).format(new Date(value))
+  const diff = Date.now() - value
+  if (diff >= 0) {
+    if (diff < 60_000) return '刚刚'
+    if (diff < 3_600_000) return Math.floor(diff / 60_000) + ' 分钟前'
+    if (diff < 86_400_000) return Math.floor(diff / 3_600_000) + ' 小时前'
+    if (diff < 7 * 86_400_000) return Math.floor(diff / 86_400_000) + ' 天前'
+  }
+  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
+}
+
+export function formatOperationsTimeAbsolute(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '时间未提供'
+  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(value))
+}
+
+export function formatDuration(ms: number | null | undefined): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '手动'
+  if (ms < 60_000) return Math.round(ms / 1000) + ' 秒'
+  if (ms < 3_600_000) return Math.round(ms / 60_000) + ' 分钟'
+  if (ms < 86_400_000) return Math.round(ms / 3_600_000) + ' 小时'
+  return Math.round(ms / 86_400_000) + ' 天'
 }
 
 export function formatMetric(value: unknown): string {

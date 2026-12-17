@@ -30,6 +30,7 @@ import type { OperationsPage } from './operations-navigation.ts'
 import {
   formatMetric,
   formatOperationsTime,
+  formatDuration,
   metricEntries,
   recordsFromMemories,
   useOperationsResource,
@@ -78,7 +79,7 @@ export function OverviewPage(props: CommonPageProps & {
   )
   return (
     <div className="ops-page">
-      <PageHeading eyebrow="OPERATIONS / LIVE" title="总览" description="只呈现 RPC 与当前上下文返回的数据；未知状态不会被填充为正常。" />
+      <PageHeading title="总览" description="运行状态、存储健康与上下文图谱一览。" />
       <section className="ops-metric-grid" aria-label="真实运行指标">
         <article className="ops-metric"><span>运行状态</span><strong>{props.runtime.state ?? '未接入'}</strong><small>{props.runtime.state ? 'revision ' + props.runtime.revision : '运行控制 RPC 未提供'}</small></article>
         <article className="ops-metric"><span>记忆</span><strong>{health.data?.memories ?? '—'}</strong><small>ops/health 实时汇总</small></article>
@@ -106,7 +107,7 @@ function SourceConnectionsPage(props: CommonPageProps) {
   )
   return (
     <div className="ops-page">
-      <PageHeading title="来源" description="真实 SourceRegistry 连接、授权范围与轮询状态；记忆来源在下方兼容视图中单独展示。" />
+      <PageHeading title="来源" description="管理已授权的文件、网页与仓库来源，查看连接与同步状态。" />
       <ResourceGate resource={connections} integration="sources/list RPC 未接入。" empty={{ title: '尚未配置授权来源', body: '在宿主配置中添加文件、Web、RSS 或 GitHub 来源后，连接会显示在这里。' }}>
         {items => <div className="ops-card-list">{items.map(source => <article className="ops-record-card" key={source.id}>
           <div className="ops-record-top"><StatusBadge value={source.type} /><StatusBadge value={source.status} /><StatusBadge value={source.mode} /></div>
@@ -114,7 +115,7 @@ function SourceConnectionsPage(props: CommonPageProps) {
           <dl className="ops-inline-metadata">
             <div><dt>来源 ID</dt><dd>{source.id}</dd></div>
             <div><dt>作用域</dt><dd>{source.scope}</dd></div>
-            <div><dt>轮询</dt><dd>{source.pollIntervalMs ? source.pollIntervalMs + ' ms' : '手动'}</dd></div>
+            <div><dt>轮询</dt><dd>{formatDuration(source.pollIntervalMs)}</dd></div>
             <div><dt>更新时间</dt><dd>{formatOperationsTime(source.updatedAt ? Date.parse(source.updatedAt) : null)}</dd></div>
             <div><dt>撤权</dt><dd>{source.revokedAt ?? '未撤权'}</dd></div>
             <div><dt>删除原因</dt><dd>{source.deletionReason ?? '无'}</dd></div>
@@ -133,7 +134,7 @@ function MemorySourcesPage(props: CommonPageProps) {
   )
   return (
     <div className="ops-page">
-      <PageHeading title="来源" description="当前为旧记忆来源兼容视图；真实 SourceRegistry 连接需要 sources/list RPC。" />
+      <PageHeading title="来源" description="查看记忆携带的来源记录与可追溯证据。" />
       <ResourceGate resource={memories} integration="ContextApi.memories 不可用。" empty={{ title: '当前作用域没有来源', body: '尚无记忆携带来源记录。保存或导入真实内容后，来源会出现在这里。' }}>
         {items => {
           const sources = recordsFromMemories(items)
@@ -157,7 +158,7 @@ export function SourcesPage(props: CommonPageProps) {
 export function KnowledgePage({ contextApi, scopeId }: Pick<CommonPageProps, 'contextApi' | 'scopeId'>) {
   return (
     <div className="ops-page ops-embedded-page">
-      <PageHeading title="知识" description="上传、分块、检索、重建索引与删除均调用现有 ContextApi。" />
+      <PageHeading title="知识" description="上传文档建立知识库，语义检索并管理分块与索引。" />
       <ContextKnowledge api={contextApi} scopeId={scopeId} />
     </div>
   )
@@ -170,7 +171,7 @@ export function MemoryPage({ contextApi, sessionId, onNavigate }: {
 }) {
   return (
     <div className="ops-page ops-embedded-page">
-      <PageHeading title="记忆" description="现有 ContextWorkbench 提供记忆、知识、图谱、核对和设置；此处关闭按钮返回控制台总览。" />
+      <PageHeading title="记忆" description="查看与管理跨会话记忆、知识、关系图谱与待核对记录。" />
       <ContextWorkbench api={contextApi} sessionId={sessionId} embedded onClose={() => onNavigate('overview')} />
     </div>
   )
@@ -194,7 +195,7 @@ export function TasksPage(props: CommonPageProps) {
   )
   return (
     <div className="ops-page">
-      <PageHeading title="任务" description="任务与证据由宿主适配器提供；状态不会在客户端自行推进。" />
+      <PageHeading title="任务" description="查看后台任务的运行状态与产出证据。" />
       <ResourceGate
         resource={tasks}
         integration="现有 agentos-context/v1 RPC 没有任务列表或任务控制端点。接入 OperationsConsoleApi.listTasks 后才会显示真实任务。"
@@ -256,7 +257,7 @@ export function ExperimentsPage(props: CommonPageProps & {
   }, [candidate, candidateId])
   return (
     <div className="ops-page">
-      <PageHeading title="进化实验" description="候选指标、灰度比例和回滚状态均来自宿主快照；所有写操作等待服务端确认。" />
+      <PageHeading title="进化实验" description="查看候选改进的指标、灰度进度与回滚状态。" />
       {!props.operationsApi?.candidateOperation && props.operationsApi?.listExperiments ? (
         <aside className="ops-integration-note">候选写操作未接入：当前为只读比较。</aside>
       ) : null}
@@ -366,7 +367,7 @@ export function EvaluationPage(props: CommonPageProps & { runtimeState: Operatio
   const stopped = props.runtimeState === 'Paused' || props.runtimeState === 'SafeStopped'
   return (
     <div className="ops-page">
-      <PageHeading title="评测" description="调用 answer/evaluate，在同一批检索证据上比较模型候选与确定性基线。" />
+      <PageHeading title="评测" description="在同一批证据上比较模型回答与确定性基线的准确性。" />
       <section className="ops-panel ops-form-panel">
         <div className="ops-field"><label htmlFor="ops-eval-query">评测问题</label><textarea id="ops-eval-query" value={query} onChange={event => setQuery(event.currentTarget.value)} placeholder="输入要基于当前作用域证据回答的问题" /></div>
         <div className="ops-field"><label htmlFor="ops-eval-expected">期望答案</label><textarea id="ops-eval-expected" value={expectedAnswer} onChange={event => setExpectedAnswer(event.currentTarget.value)} placeholder="用于答案准确性评估，不会作为检索证据注入" /></div>
@@ -397,7 +398,7 @@ export function DecisionsPage(props: CommonPageProps & {
   )
   return (
     <div className="ops-page">
-      <PageHeading title="通知与决定" description="待决操作需填写理由并经服务端确认；历史只展示宿主已持久化的决定。" />
+      <PageHeading title="通知与决定" description="处理待决操作并查看历史决定记录。" />
       <section className="ops-panel"><div className="ops-section-heading"><h2>通知</h2>{notifications.data ? <StatusBadge value="count" label={String(notifications.data.length) + ' 条'} /> : null}</div>
         <ResourceGate resource={notifications} integration="现有 RPC 没有通知流。需接入 listNotifications。" empty={{ title: '暂无通知', body: '通知适配器已接入，当前没有通知。' }}>
           {items => <div className="ops-card-list">{items.map(item => <article className="ops-record-row" key={item.id}><div><StatusBadge value={item.severity ?? 'info'} /><h3>{item.title}</h3><p>{item.body ?? '无正文'}</p><time>{formatOperationsTime(item.createdAt)}</time></div>{item.decisionId ? <span className="ops-mono">决定 {item.decisionId}</span> : null}</article>)}</div>}
@@ -430,7 +431,7 @@ export function PrivacyPage(props: CommonPageProps) {
   }
   return (
     <div className="ops-page">
-      <PageHeading title="隐私与审计" description="健康、变更与备份来自服务端。上下文变更日志不等同于已验证的哈希证据链。" />
+      <PageHeading title="隐私与审计" description="查看存储健康、变更记录与备份。" />
       <ResourceGate resource={health} integration="ops/health 未接入。">{data => <HealthPanel health={data} reload={health.reload} />}</ResourceGate>
       <section className="ops-panel"><div className="ops-section-heading"><div><h2>备份</h2><p>ops/backup 在服务端创建真实备份；浏览器不伪造下载文件。</p></div><button type="button" className="ops-button" disabled={!props.operationsApi?.backup || backupBusy} onClick={() => void backup()}>{backupBusy ? '正在备份…' : '创建备份'}</button></div>
         {!props.operationsApi?.backup ? <p className="ops-muted">备份 RPC 未接入。</p> : null}
@@ -456,7 +457,7 @@ export function ModelsPage(props: CommonPageProps & {
   const models = useOperationsResource('models:' + props.revision, props.operationsApi?.models ? signal => props.operationsApi?.models?.(signal) as Promise<OperationsModelsResult> : undefined)
   return (
     <div className="ops-page">
-      <PageHeading title="模型" description="兼容模型网关 ModelsResult 与模型路由 ProviderDto；不展示未经服务端报告的延迟或健康。" />
+      <PageHeading title="模型" description="查看已配置的模型提供方、模型与健康状态。" />
       <ResourceGate resource={models} integration="models RPC 未接入。" empty={{ title: '没有模型', body: '模型服务已响应，但没有可用模型。' }}>
         {data => {
           const providers = data.providers ?? []
@@ -504,7 +505,7 @@ export function DevicesSettingsPage(props: CommonPageProps & {
   }
   return (
     <div className="ops-page">
-      <PageHeading title="设备与设置" description="设备密钥状态只接受宿主 DeviceRosterEntry；控制台偏好保存到显式 SettingsStore。" />
+      <PageHeading title="设备与设置" description="管理已注册设备与控制台显示偏好。" />
       <section className="ops-panel"><div className="ops-section-heading"><div><h2>当前浏览器</h2><p>这是浏览器实时连接信息，不是服务端注册设备。</p></div><StatusBadge value={online === false ? 'offline' : 'active'} label={online === null ? '未知' : online ? '在线' : '离线'} /></div></section>
       <section className="ops-panel"><h2>已注册设备</h2><ResourceGate resource={devices} integration="现有 RPC 没有 DeviceRoster 查询端点。需接入 listDevices；不会把当前浏览器冒充为已注册设备。" empty={{ title: '没有已注册设备', body: '设备适配器已接入，返回的 roster 为空。' }}>
         {items => <div className="ops-card-list">{items.map(device => <article className="ops-record-row" key={device.deviceId}><div><StatusBadge value={device.status} /><h3>{device.deviceId}</h3><p>{device.scope} · generation {device.deviceGeneration} · roster epoch {device.rosterEpoch}</p><p>撤销计数 {device.revocationCounter} · 有效期 {formatOperationsTime(device.notAfter)}</p></div></article>)}</div>}
@@ -557,7 +558,7 @@ export function AssistantPage({ operationsApi, scopeId }: { operationsApi?: Oper
   }
   return (
     <div className="ops-page">
-      <PageHeading title="智能助手" description="用自然语言完成记忆/知识/状态操作。只读自动执行；写入与破坏性操作需确认。复用已配置模型，遵守授权边界。" />
+      <PageHeading title="智能助手" description="用一句话完成记忆、知识与状态操作；写入与删除会先请你确认。" />
       {!operationsApi?.assistantChat ? <div className="ops-state ops-permission" role="alert"><h2>助手未接入</h2><p>宿主未提供 assistant/chat 适配器。</p></div> : null}
       <section className="ops-panel ops-assistant-panel">
         <div className="ops-assistant-list" ref={listRef} aria-label="助手对话" aria-live="polite">
