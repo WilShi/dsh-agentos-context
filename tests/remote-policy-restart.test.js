@@ -29,7 +29,7 @@ test('remote route policies survive two real plugin startups on the same databas
     }
     try {
       await apply(ctx, { contextDbPath: path.join(dir, 'context.db'), embeddingBaseUrl: 'http://127.0.0.1:9', distillBaseUrl: 'http://127.0.0.1:9', enableKnowledge: false, enableInsights: false, capturePrompts: false, captureToolResults: false, autoSummarize: false })
-      assert.equal(routes.length, 57)
+      assert.equal(routes.length, 58)
     } finally {
       for (const dispose of effects.reverse()) if (typeof dispose === 'function') await dispose()
     }

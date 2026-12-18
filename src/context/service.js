@@ -4,6 +4,7 @@ import {evaluateContentForMemory,evaluateMetadataForMemory} from './content-trus
 import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
+import {generateAbstract,generateOverview} from './context-layers.js';
 import {planQuery} from './query-planner.js';
 import {mergeEvidence} from './evidence-merger.js';
 import {memoryState} from './lifecycle.js';
@@ -621,6 +622,23 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   try{const result=await legacy.reindexDocument({scopeId,userId:scopeId,id},opts);throwIfAborted(opts);return{reindexed:result?.reindexed===true,chunks:Number.isSafeInteger(result?.chunks)?result.chunks:0,semanticIndexed:result?.semanticIndexed===true,semanticPending:result?.semanticPending===true,semanticErrorCode:typeof result?.semanticErrorCode==='string'?result.semanticErrorCode:null};}
   catch(error){if(error?.code==='ABORTED'||error?.code==='INVALID_INPUT')throw error;if(error?.code==='SQLITE_FULL')throw fail('STORE_FULL','本地磁盘空间不足，无法重建知识库索引');warnKnowledge('reindex',error);throw fail('STORE_UNAVAILABLE','重建索引未完成');}
  }
+ async function documentLayers(input={},opts){
+  const scopeId=scope(input),id=typeof input.id==='string'?input.id.trim():'';
+  if(!id||id.length>512||/[\0-\x1f]/.test(id))throw fail('INVALID_INPUT','文档标识无效');
+  const layer=['L0','L1','L2'].includes(input.layer)?input.layer:'L1';
+  throwIfAborted(opts);
+  const docs=await listDocuments({scopeId,limit:DOCUMENT_LIST_LIMIT},opts);
+  const document=(docs??[]).find(d=>d.id===id);
+  if(!document)throw fail('NOT_FOUND','文档不存在');
+  const meta=document.metadata??{};
+  let content='';
+  if(typeof legacy?.listDocumentChunks==='function'){const {chunks}=await listDocumentChunks({scopeId,id,limit:5000},opts);content=(chunks??[]).slice().sort((a,b)=>(a.chunkIndex??0)-(b.chunkIndex??0)).map(c=>c.content).join('\n');}
+  const abstract=String(meta.abstract??'')||(content?generateAbstract(content):'');
+  const overview=String(meta.overview??'')||(content?generateOverview(content):'');
+  if(layer==='L2'&&!content)throw fail('STORE_UNAVAILABLE','当前知识库版本不支持加载全文');
+  const text=layer==='L0'?abstract:layer==='L2'?content:overview;
+  return { documentId:id, filename:document.filename, layer, abstract, overview, content, text, truncated:content?text.length<content.length:false };
+ }
  async function deleteDocuments(input={},opts){
   const scopeId=scope(input),ids=Array.isArray(input.ids)?[...new Set(input.ids.filter(id=>typeof id==='string'&&id.trim()&&id.length<=512).map(id=>id.trim()))]:[];
   if(!ids.length||ids.length>100)throw fail('INVALID_INPUT','请选择 1 到 100 篇文档');
@@ -692,7 +710,7 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   listReviews:input=>store.listReviews({...input,scopeId:scope(input)}),
   graph,exportMemory,importMemory,
   metrics:()=>observability?.snapshot?.()??null,
-  listDocuments,uploadDocument,searchDocuments,listDocumentChunks,reindexDocument,deleteDocument,deleteDocuments,captureOntologyCandidates,
+  listDocuments,uploadDocument,searchDocuments,listDocumentChunks,documentLayers,reindexDocument,deleteDocument,deleteDocuments,captureOntologyCandidates,
   schema:()=>store.getSchema(),
   validateRelation:input=>store.validateRelation({...input,scopeId:scope(input)}),
   changes:input=>store.changes({...input,scopeId:scope(input)}),

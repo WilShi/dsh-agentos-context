@@ -25,6 +25,8 @@ import { dirname } from "node:path";
 import { getOpenContextPath } from "@melandlabs/env-config";
 import { createRequire } from "node:module";
 import { patchElectronSqliteDatabase } from "./context/sqlite-driver.js";
+import { generateAbstract, generateOverview } from "./context/context-layers.js";
+import { evaluateContentForMemory } from "./context/content-trust.ts";
 // Native modules stay lazy: importing this module must never fail because a
 // prebuilt binary is missing or ABI-mismatched. Only an actual knowledge
 // operation pays for them (HOST-REVIEW H3).
@@ -248,6 +250,17 @@ export class LibKnowledgeStore {
         const metadata = cleanMetadata(input.metadata ?? {});
         let documentId = makeDocumentId(input.content, input.filename, input.scopeId, input.userId);
         const chunks = await chunkDocument(input.content);
+        // L0/L1 semantic sidecars (OpenViking-inspired): abstract for quick
+        // filtering, overview for navigation before loading full L2 content.
+        // Derived summaries inherit content trust: poisoned content gets no
+        // sidecar (a summary of an injection must not bypass quarantine).
+        if (typeof input.content === 'string' && input.content.trim()) {
+            const trust = evaluateContentForMemory({ origin: 'document', actorRole: 'source', text: input.content });
+            if (!trust.quarantine) {
+                metadata.abstract = generateAbstract(input.content);
+                metadata.overview = generateOverview(input.content);
+            }
+        }
         const legacyId = makeLegacyDocumentId(input.content, input.filename, input.scopeId, input.userId);
         if (legacyId !== documentId && hasSameDocumentChunks(db, legacyId, input, chunks)) documentId = legacyId;
         const currentMetadata = parseJson(db.prepare("SELECT metadata FROM documents WHERE id=? AND scopeId=? AND userId=?").get(documentId, input.scopeId, input.userId)?.metadata) ?? {};

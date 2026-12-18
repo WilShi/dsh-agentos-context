@@ -49442,6 +49442,16 @@ function DocumentOriginalPreview({ document, chunks }) {
 					}, chunk.id))
 				})]
 			}),
+			typeof document.metadata?.abstract === "string" && document.metadata.abstract ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+				"data-document-abstract": true,
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+					className: _oc_css_Context_module_css_default.sectionTitle,
+					children: "文档摘要 · L0"
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: _oc_css_Context_module_css_default.source,
+					children: String(document.metadata.abstract)
+				})]
+			}) : null,
 			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 				"aria-live": "polite",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {

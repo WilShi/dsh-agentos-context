@@ -105,6 +105,12 @@ function DocumentOriginalPreview({ document, chunks }: { document: ContextDocume
           {chunks.map(chunk => <option value={chunk.id} key={chunk.id}>{t('knowledge.detail.chunkTitle', { index: chunk.chunkIndex + 1 })}</option>)}
         </select>
       </label>
+      {typeof (document.metadata as Record<string, unknown>)?.abstract === 'string' && (document.metadata as Record<string, unknown>).abstract ? (
+        <section data-document-abstract>
+          <h3 className={styles.sectionTitle}>文档摘要 · L0</h3>
+          <p className={styles.source}>{String((document.metadata as Record<string, unknown>).abstract)}</p>
+        </section>
+      ) : null}
       <section aria-live="polite">
         <h3 className={styles.sectionTitle}>{t('knowledge.preview.original')}</h3>
         <pre className={styles.source + ' ' + styles.memoryOriginal} data-document-original={selected.id}>{selected.content}</pre>

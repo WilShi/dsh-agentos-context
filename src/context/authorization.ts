@@ -323,6 +323,7 @@ export const RPC_EFFECT_REGISTRY: Readonly<Record<string, EffectDescriptor>> = O
   usage: descriptor('read', 'personal_metadata', 'database'), changes: descriptor('read', 'personal_metadata', 'database'),
   documents: descriptor('read', 'personal_metadata', 'database'), 'documents/search': descriptor('read', 'personal_content', 'database'),
   'document/chunks': descriptor('read', 'personal_content', 'database'),
+  'document/layers': descriptor('read', 'personal_content', 'database'),
   'document/upload': descriptor('create', 'personal_content', 'database', 'production', 'compensable'),
   'document/reindex': descriptor('update', 'personal_content', 'database', 'production', 'compensable'),
   'document/delete': descriptor('delete', 'personal_content', 'database', 'production', 'compensable'),
