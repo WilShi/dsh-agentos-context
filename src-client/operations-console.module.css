@@ -457,3 +457,12 @@
 .ops-assistant-args summary { cursor: pointer; color: var(--ops-muted); font-weight: var(--fw-medium); }
 .ops-assistant-args .ops-mono { margin-top: var(--sp-2); white-space: pre-wrap; }
 
+
+.ops-fs-tree { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ops-fs-node { display: flex; flex-direction: column; }
+.ops-fs-dir { display: inline-flex; align-items: center; gap: var(--sp-2); background: transparent; border: 0; padding: var(--sp-1) 0; font: inherit; font-weight: var(--fw-medium); color: var(--ops-text); cursor: pointer; }
+.ops-fs-dir:hover { color: var(--ops-accent); }
+.ops-fs-entries { list-style: none; margin: 0 0 var(--sp-2) var(--sp-4); padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); border-left: 1px solid var(--ops-line); padding-left: var(--sp-3); }
+.ops-fs-entries li { font-size: var(--fs-meta); line-height: 1.5; }
+.ops-fs-loading { margin: var(--sp-1) 0 var(--sp-2) var(--sp-4); font-size: var(--fs-meta); }
+

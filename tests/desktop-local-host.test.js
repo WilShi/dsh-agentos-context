@@ -21,7 +21,7 @@ test('standalone desktop host uses real RPC for memory and runtime', async () =>
     const health = await host.rpc('ops/health', {})
     assert.equal(health.ok, true)
     assert.equal(health.value.integrity.ok, true)
-    assert.equal(host.routes.length, 58)
+    assert.equal(host.routes.length, 60)
   } finally {
     await host.close()
     await rm(dir, { recursive: true, force: true })

@@ -74,6 +74,8 @@ export const CONTEXT_RPC_ENDPOINTS = [
   'documents/search',
   'document/chunks',
   'document/layers',
+  'mental-models/list',
+  'context/fs',
   'document/upload',
   'document/reindex',
   'document/delete',

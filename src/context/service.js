@@ -5,6 +5,8 @@ import {containsSecret} from '../secrets.js';
 import {withGraphCommunities} from './communities.js';
 import {createRetriever,temporalActive,fuseRankings} from './retrieval.js';
 import {generateAbstract,generateOverview} from './context-layers.js';
+import {deriveMentalModels} from './mental-models.js';
+import {rerank} from './reranker.js';
 import {planQuery} from './query-planner.js';
 import {mergeEvidence} from './evidence-merger.js';
 import {memoryState} from './lifecycle.js';
@@ -447,7 +449,8 @@ export function createContextService({store,legacy,config={},defaultScope=()=>co
   }
   const sessionRanked=config.sessionDiversityEnabled===true?sessionDiversify(ranked,queryPlan):ranked;
   const merged=[...preferred,...sessionRanked.filter(row=>!preferred.some(item=>item.id===row.id))],results=diversifyMemoryResults(merged,limit,query);
-  const withStates=results.map(row=>({...row,state:memoryState(row)}));
+  const reranked=config.rerankEnabled===true?await rerank(searchQuery,results,{topK:limit,neuralReranker:config.neuralReranker}):results;
+  const withStates=reranked.map(row=>({...row,state:memoryState(row)}));
   observability?.recordSearch?.({latencyMs:Date.now()-searchStartedAt,hitCount:withStates.length,channels:[...new Set(withStates.flatMap(row=>row.metadata?.searchModes??[]))]});
   return withStates;
  }
@@ -639,6 +642,15 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   const text=layer==='L0'?abstract:layer==='L2'?content:overview;
   return { documentId:id, filename:document.filename, layer, abstract, overview, content, text, truncated:content?text.length<content.length:false };
  }
+ async function mentalModels(input={},opts){
+  const scopeId=scope(input);
+  const limit=Number.isSafeInteger(input.limit)?Math.max(1,Math.min(50,input.limit)):20;
+  throwIfAborted(opts);
+  const memories=await listMemories({scopeId,lifecycle:'active',limit:500},opts);
+  const models=deriveMentalModels(memories,{limit});
+  if(typeof input.id==='string'&&input.id){const item=models.find(m=>m.id===input.id);if(!item)throw fail('NOT_FOUND','心智模型不存在');return{item};}
+  return{items:models};
+ }
  async function deleteDocuments(input={},opts){
   const scopeId=scope(input),ids=Array.isArray(input.ids)?[...new Set(input.ids.filter(id=>typeof id==='string'&&id.trim()&&id.length<=512).map(id=>id.trim()))]:[];
   if(!ids.length||ids.length>100)throw fail('INVALID_INPUT','请选择 1 到 100 篇文档');
@@ -710,7 +722,7 @@ async function uploadDocument(input,opts){return withUploadSlot(()=>uploadDocume
   listReviews:input=>store.listReviews({...input,scopeId:scope(input)}),
   graph,exportMemory,importMemory,
   metrics:()=>observability?.snapshot?.()??null,
-  listDocuments,uploadDocument,searchDocuments,listDocumentChunks,documentLayers,reindexDocument,deleteDocument,deleteDocuments,captureOntologyCandidates,
+  listDocuments,uploadDocument,searchDocuments,listDocumentChunks,documentLayers,mentalModels,reindexDocument,deleteDocument,deleteDocuments,captureOntologyCandidates,
   schema:()=>store.getSchema(),
   validateRelation:input=>store.validateRelation({...input,scopeId:scope(input)}),
   changes:input=>store.changes({...input,scopeId:scope(input)}),

@@ -69,6 +69,52 @@ function HealthPanel({ health, reload }: { health: OperationsHealth | undefined;
   )
 }
 
+function MentalModelsPanel({ operationsApi, scopeId, revision }: { operationsApi?: CommonPageProps['operationsApi']; scopeId: string; revision: number }) {
+  const models = useOperationsResource(
+    'mental-models:' + scopeId + ':' + revision,
+    operationsApi?.mentalModels ? signal => operationsApi.mentalModels!({ scopeId, limit: 8 }, signal) : undefined,
+  )
+  return (
+    <section className="ops-panel">
+      <div className="ops-section-heading"><div><h2>心智模型 · 活文档</h2><p>由活跃记忆综合而成的 standing 文档，随来源变化自动更新。</p></div></div>
+      <ResourceGate resource={models} integration="接入心智模型后，这里会显示由记忆综合的活文档。" empty={{ title: '暂无心智模型', body: '同一主题积累两条以上活跃记忆后，会自动综合成活文档。' }}>
+        {data => <div className="ops-card-list">{(data.items ?? []).map(m => (
+          <article className="ops-record-card" key={m.id}>
+            <div className="ops-record-top"><StatusBadge value="active" label={m.topic} /><span className="ops-muted">{m.evidenceCount} 条证据 · 置信 {Math.round(m.confidence * 100)}%</span></div>
+            <p>{m.summary}</p>
+            <p className="ops-mono">rev {m.revision} · 活文档</p>
+          </article>
+        ))}</div>}
+      </ResourceGate>
+    </section>
+  )
+}
+function ContextFsPanel({ operationsApi, scopeId }: { operationsApi?: CommonPageProps['operationsApi']; scopeId: string }) {
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [entries, setEntries] = useState<{ name: string; uri: string; summary?: string }[]>([])
+  const [busy, setBusy] = useState(false)
+  if (!operationsApi?.contextFs) return null
+  const root = 'context://' + encodeURIComponent(scopeId)
+  const toggle = async (category: string) => {
+    if (expanded === category) { setExpanded(null); return }
+    setExpanded(category); setBusy(true)
+    try { const r = await operationsApi.contextFs!({ scopeId, op: 'ls', uri: root + '/' + category }) as { entries?: { name: string; uri: string; summary?: string }[] }; setEntries(r?.entries ?? []) }
+    catch { setEntries([]) } finally { setBusy(false) }
+  }
+  return (
+    <section className="ops-panel">
+      <div className="ops-section-heading"><div><h2>上下文文件系统</h2><p>context:// 浏览记忆/知识/来源/心智模型，先读摘要再按需加载全文。</p></div></div>
+      <div className="ops-fs-tree">
+        {['memories', 'knowledge', 'sources', 'mental-models'].map(c => (
+          <div key={c} className="ops-fs-node">
+            <button type="button" className="ops-fs-dir" aria-expanded={expanded === c} onClick={() => void toggle(c)}><span aria-hidden="true">{expanded === c ? '▾' : '▸'}</span> {c}/</button>
+            {expanded === c ? (busy ? <p className="ops-muted ops-fs-loading">读取中…</p> : <ul className="ops-fs-entries">{entries.slice(0, 20).map(e => <li key={e.uri}><span className="ops-mono">{e.name}</span>{e.summary ? <span className="ops-muted"> — {e.summary}</span> : null}</li>)}{!entries.length ? <li className="ops-muted">（空）</li> : null}</ul>) : null}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
 export function OverviewPage(props: CommonPageProps & {
   runtime: OperationRuntime
   onNavigate: (page: OperationsPage) => void
@@ -89,6 +135,8 @@ export function OverviewPage(props: CommonPageProps & {
       <ResourceGate resource={health} integration="存储健康能力尚未接入，指标保持未知。">
         {data => <HealthPanel health={data} reload={health.reload} />}
       </ResourceGate>
+      <MentalModelsPanel operationsApi={props.operationsApi} scopeId={props.scopeId} revision={props.revision} />
+      <ContextFsPanel operationsApi={props.operationsApi} scopeId={props.scopeId} />
       <section className="ops-panel ops-graph-panel">
         <div className="ops-section-heading">
           <div><h2>上下文图谱</h2><p>当前作用域 {props.scopeId}</p></div>

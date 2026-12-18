@@ -17,6 +17,10 @@ export class OperationsApiError extends Error {
   }
 }
 
+export interface OperationsMentalModel {
+  id: string; topic: string; summary: string; evidence: string[]; evidenceCount: number;
+  confidence: number; revision: string; living: boolean; kind: string; updatedAt: number;
+}
 export interface OperationsHealth {
   status: 'healthy' | 'degraded' | 'unavailable' | string
   storage?: string
@@ -197,6 +201,8 @@ export interface OperationsConsoleApi {
     signal?: AbortSignal,
   ): Promise<OperationRuntime>
   health?(signal?: AbortSignal): Promise<OperationsHealth>
+  mentalModels?(input: { scopeId: string; limit?: number }, signal?: AbortSignal): Promise<{ items: OperationsMentalModel[] }>
+  contextFs?(input: { scopeId: string; op: 'ls' | 'read' | 'grep' | 'tree'; uri: string; layer?: string; query?: string; depth?: number }, signal?: AbortSignal): Promise<Record<string, unknown>>
   backup?(signal?: AbortSignal): Promise<Record<string, unknown>>
   models?(signal?: AbortSignal): Promise<OperationsModelsResult>
   retireProvider?(input: { id: string; reason: string }, signal?: AbortSignal): Promise<unknown>
@@ -293,6 +299,8 @@ export function createOperationsConsoleApi(rpc: ClientConnectionRpc, options: Op
     candidateOperation: (input, signal) => call<EvolutionExperiment>('experiments/candidate', input, signal, WRITE_TIMEOUT_MS),
     controlRuntime: (input, signal) => call<OperationRuntime>('runtime/control', input, signal, WRITE_TIMEOUT_MS),
     health: signal => call<OperationsHealth>('ops/health', {}, signal),
+    mentalModels: (input, signal) => call<{ items: OperationsMentalModel[] }>('mental-models/list', input, signal),
+    contextFs: (input, signal) => call<Record<string, unknown>>('context/fs', input, signal),
     backup: options.backup ?? (signal => call<Record<string, unknown>>('ops/backup', {}, signal, WRITE_TIMEOUT_MS)),
     models: signal => call<OperationsModelsResult>('models', {}, signal),
     retireProvider: (input, signal) => call('models/retire', input, signal, WRITE_TIMEOUT_MS),
