@@ -52,7 +52,6 @@ declare module '@deepseek-ai/dsh-api-remotes/client' {
 }
 declare module '@deepseek-ai/dsh-client-locale/client' {}
 declare module '@deepseek-ai/dsh-client-ui-renderer/client' {}
-declare module '@deepseek-ai/dsh-client-ui-settings-plugins/client' {}
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   export interface ConvViewProps {
     readonly sessionId: string

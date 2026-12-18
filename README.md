@@ -27,6 +27,15 @@ dsh plugin --profile <name> add @wilshi/dsh-agentos-context
 
 Local embedding and document parsing dependencies are included; no optional package installation is required. Restart DSH after installation. Model files are never downloaded automatically: allow first-use download in Settings → Memory → Retrieval & embeddings, or point the cache at an existing local model.
 
+## DSH compatibility
+
+| DSH runtime | Status |
+| --- | --- |
+| 0.3.0-rc.2 | Verified: compatibility gate, plugin load, Settings → Memory, workbench, Conversation Memory view and retrieval-settings save |
+| 0.2.2-rc.5 | Supported (previous baseline; legacy Conversation view switching path retained) |
+
+`engines.dsh` accepts `>=0.2.1-rc.5 <0.4.0-0`. The plugin declares a compatible `@deepseek-ai/dsh-tools` peer range and no longer references the removed `@deepseek-ai/dsh-client-ui-settings-plugins` client package. On DSH 0.3.0, Conversation View focus is a tagged `ConversationFocus` value; the Memory view returns to Chat through the conversation tab strip when the legacy view-switch call is ignored.
+
 ## Recommended configuration
 
 ```yaml
