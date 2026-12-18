@@ -91,13 +91,30 @@ export function OverviewPage(props: CommonPageProps & {
       </ResourceGate>
       <section className="ops-panel ops-graph-panel">
         <div className="ops-section-heading">
-          <div><h2>上下文图谱</h2><p>当前作用域 {props.scopeId} · 复用 ContextGraph</p></div>
+          <div><h2>上下文图谱</h2><p>当前作用域 {props.scopeId}</p></div>
           <button type="button" className="ops-button ops-button-quiet" onClick={() => props.onNavigate('memory')}>打开完整工作区</button>
         </div>
         <ContextGraph api={props.contextApi} scopeId={props.scopeId} mode="overview" />
       </section>
     </div>
   )
+}
+
+function friendlyLocationTitle(location: string | null | undefined): string | null {
+  if (!location) return null
+  if (/^https?:\/\//iu.test(location)) {
+    try { const u = new URL(location); return u.hostname + (u.pathname !== '/' ? u.pathname.replace(/\/+$/u, '') : '') } catch { /* fall through to path */ }
+  }
+  const seg = location.replace(/\/+$/u, '').split('/').filter(Boolean).pop()
+  return seg ?? location
+}
+
+function friendlyTaskTitle(title: string | null | undefined, id: string): string {
+  const t = title ?? ''
+  if (t && !/^(source|job|memory|doc|document|task):/iu.test(t)) return t
+  const prefix = (t || id).split(':')[0]
+  const labels: Record<string, string> = { source: '来源同步任务', job: '后台任务', memory: '记忆任务', doc: '文档任务', document: '文档任务', task: '后台任务' }
+  return labels[prefix] ?? '后台任务'
 }
 
 function SourceConnectionsPage(props: CommonPageProps) {
@@ -111,9 +128,10 @@ function SourceConnectionsPage(props: CommonPageProps) {
       <ResourceGate resource={connections} integration="接入来源查询后，这里会显示已授权的文件、网页与仓库来源。" empty={{ title: '尚未配置授权来源', body: '添加文件、网页、RSS 或 GitHub 来源后，连接会显示在这里。' }}>
         {items => <div className="ops-card-list">{items.map(source => <article className="ops-record-card" key={source.id}>
           <div className="ops-record-top"><StatusBadge value={source.type} /><StatusBadge value={source.status} /><StatusBadge value={source.mode} /></div>
-          <h2>{source.location ?? source.id}</h2>
+          <h2>{friendlyLocationTitle(source.location) ?? source.id}</h2>
           <dl className="ops-inline-metadata">
-            <div><dt>来源 ID</dt><dd>{source.id}</dd></div>
+            <div><dt>位置</dt><dd className="ops-break-anywhere">{source.location ?? source.id}</dd></div>
+            <div><dt>来源 ID</dt><dd className="ops-break-anywhere">{source.id}</dd></div>
             <div><dt>作用域</dt><dd>{source.scope}</dd></div>
             <div><dt>轮询</dt><dd>{formatDuration(source.pollIntervalMs)}</dd></div>
             <div><dt>更新时间</dt><dd>{formatOperationsTime(source.updatedAt ? Date.parse(source.updatedAt) : null)}</dd></div>
@@ -205,7 +223,7 @@ export function TasksPage(props: CommonPageProps) {
         {items => <div className="ops-card-list">{items.map(task => (
           <article className="ops-record-card" key={task.id}>
             <div className="ops-record-top"><StatusBadge value={task.status} /><time>{formatOperationsTime(task.updatedAt)}</time></div>
-            <h2>{task.title}</h2>
+            <h2>{friendlyTaskTitle(task.title, task.id)}</h2>
             <p>{task.detail ?? '暂无更多详情。'}</p>
             <p className="ops-mono">任务 {task.id}{task.scopeId ? ' · ' + task.scopeId : ''}</p>
             <EvidenceLinks items={evidenceItemsToReferences(task)} onOpen={props.onEvidence} />

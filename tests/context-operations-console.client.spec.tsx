@@ -231,7 +231,7 @@ describe('operations console', () => {
     expect(host.textContent).toContain('/tmp/authorized-source')
     expect(host.textContent).toContain('管理已授权的文件')
     await click(host.querySelector('a[href="#operations/tasks"]')!)
-    expect(host.textContent).toContain('source:1')
+    expect(host.textContent).toContain('来源同步任务')
     expect(host.textContent).toContain('inserted=1')
     await click(host.querySelector('a[href="#operations/settings"]')!)
     expect(host.textContent).toContain('device:local')

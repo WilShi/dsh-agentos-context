@@ -52175,11 +52175,7 @@ function OverviewPage(props) {
 				className: "ops-panel ops-graph-panel",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 					className: "ops-section-heading",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "上下文图谱" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
-						"当前作用域 ",
-						props.scopeId,
-						" · 复用 ContextGraph"
-					] })] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "上下文图谱" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: ["当前作用域 ", props.scopeId] })] }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 						type: "button",
 						className: "ops-button ops-button-quiet",
 						onClick: () => props.onNavigate("memory"),
@@ -52193,6 +52189,26 @@ function OverviewPage(props) {
 			})
 		]
 	});
+}
+function friendlyLocationTitle(location) {
+	if (!location) return null;
+	if (/^https?:\/\//iu.test(location)) try {
+		const u = new URL(location);
+		return u.hostname + (u.pathname !== "/" ? u.pathname.replace(/\/+$/u, "") : "");
+	} catch {}
+	return location.replace(/\/+$/u, "").split("/").filter(Boolean).pop() ?? location;
+}
+function friendlyTaskTitle(title, id) {
+	const t = title ?? "";
+	if (t && !/^(source|job|memory|doc|document|task):/iu.test(t)) return t;
+	return {
+		source: "来源同步任务",
+		job: "后台任务",
+		memory: "记忆任务",
+		doc: "文档任务",
+		document: "文档任务",
+		task: "后台任务"
+	}[(t || id).split(":")[0]] ?? "后台任务";
 }
 function SourceConnectionsPage(props) {
 	const connections = useOperationsResource("source-connections:" + props.scopeId + ":" + props.revision, (signal) => props.operationsApi?.listSources?.(props.scopeId, signal));
@@ -52221,11 +52237,18 @@ function SourceConnectionsPage(props) {
 								/* @__PURE__ */ (0, import_jsx_runtime.jsx)(StatusBadge, { value: source.mode })
 							]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: source.location ?? source.id }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: friendlyLocationTitle(source.location) ?? source.id }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("dl", {
 							className: "ops-inline-metadata",
 							children: [
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "来源 ID" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: source.id })] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "位置" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", {
+									className: "ops-break-anywhere",
+									children: source.location ?? source.id
+								})] }),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "来源 ID" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", {
+									className: "ops-break-anywhere",
+									children: source.id
+								})] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "作用域" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: source.scope })] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "轮询" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: formatDuration(source.pollIntervalMs) })] }),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("dt", { children: "更新时间" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("dd", { children: formatOperationsTime(source.updatedAt ? Date.parse(source.updatedAt) : null) })] }),
@@ -52365,7 +52388,7 @@ function TasksPage(props) {
 							className: "ops-record-top",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(StatusBadge, { value: task.status }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("time", { children: formatOperationsTime(task.updatedAt) })]
 						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: task.title }),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: friendlyTaskTitle(task.title, task.id) }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: task.detail ?? "暂无更多详情。" }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
 							className: "ops-mono",
