@@ -31,10 +31,11 @@ Local embedding and document parsing dependencies are included; no optional pack
 
 | DSH runtime | Status |
 | --- | --- |
-| 0.3.0-rc.2 | Verified: compatibility gate, plugin load, Settings → Memory, workbench, Conversation Memory view and retrieval-settings save |
-| 0.2.2-rc.5 | Supported (previous baseline; legacy Conversation view switching path retained) |
+| 0.4.0-rc.1 | Verified: gate, plugin load, Settings → Memory, workbench, Conversation Memory view, retrieval-settings save and memory save/search RPC (Node 24) |
+| 0.3.0-rc.2 | Supported (previous baseline) |
+| 0.2.2-rc.5 | Supported (legacy Conversation view switching path retained) |
 
-`engines.dsh` accepts `>=0.2.1-rc.5 <0.4.0-0`. The plugin declares a compatible `@deepseek-ai/dsh-tools` peer range and no longer references the removed `@deepseek-ai/dsh-client-ui-settings-plugins` client package. On DSH 0.3.0, Conversation View focus is a tagged `ConversationFocus` value; the Memory view returns to Chat through the conversation tab strip when the legacy view-switch call is ignored.
+`engines.dsh` accepts `>=0.2.1-rc.5 <0.5.0-0`, and the `@deepseek-ai/dsh-tools` peer uses the same range. DSH 0.4 merges `MessageSourceMap` entries into `@deepseek-ai/dsh-llm/types`; the plugin declares its `agentos-context` source kind there. On DSH 0.3.0, Conversation View focus is a tagged `ConversationFocus` value; the Memory view returns to Chat through the conversation tab strip when the legacy view-switch call is ignored. The client still injects the legacy `remote.credentials` associated-service key (DSH 0.4 normalizes it to `remote:credentials` without a warning), keeping DSH 0.2/0.3 compatibility. DSH 0.4.0-rc.1 requires Node `^24.22.3 || >=26.13.1`; local verification used Node v24.24.0.
 
 ## Recommended configuration
 

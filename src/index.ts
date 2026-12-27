@@ -1,5 +1,5 @@
 import type { Context, Volatile } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import {
   apply as applyPlugin,
 } from './plugin.js'
@@ -47,7 +47,7 @@ export { createMcpContextServer, connectMcpStdioServer } from './adapters/mcp.ts
 export { runContextCli } from './adapters/cli.ts'
 export * as MultiDevice from './context/multi-device/index.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * Bounded memory or knowledge evidence recalled by agentOS Context.

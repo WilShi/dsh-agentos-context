@@ -66,7 +66,7 @@ for (const [name, range] of Object.entries(archived.peerDependencies ?? {})) {
   if (String(range).startsWith('workspace:')) fail('workspace-peer:' + name);
 }
 if (archived.peerDependencies?.['@deepseek-ai/cordis'] !== '^4.0.5') fail('cordis-peer-range');
-if (archived.peerDependencies?.['@deepseek-ai/dsh-tools'] !== '>=0.2.1-rc.5 <0.4.0-0') fail('dsh-tools-peer-range');
+if (archived.peerDependencies?.['@deepseek-ai/dsh-tools'] !== '>=0.2.1-rc.5 <0.5.0-0') fail('dsh-tools-peer-range');
 for (const name of ['@melandlabs/opencontext']) {
   if (archived.peerDependencies?.[name] === undefined) fail('missing-optional-peer:' + name);
   if (archived.peerDependenciesMeta?.[name]?.optional !== true) fail('optional-peer-not-marked:' + name);

@@ -31,10 +31,11 @@ dsh plugin --profile <name> add @wilshi/dsh-agentos-context
 
 | DSH 运行时 | 状态 |
 | --- | --- |
-| 0.3.0-rc.2 | 已实测：兼容性预检、插件加载、设置 → 记忆、记忆工作台、会话 Memory 视图、检索设置保存 |
-| 0.2.2-rc.5 | 支持（上一基线；保留旧版 Conversation 视图切换路径） |
+| 0.4.0-rc.1 | 已实测：兼容性预检、插件加载、设置 → 记忆、记忆工作台、会话 Memory 视图、检索设置保存、memory save/search RPC（Node 24） |
+| 0.3.0-rc.2 | 支持（上一基线） |
+| 0.2.2-rc.5 | 支持（保留旧版 Conversation 视图切换路径） |
 
-`engines.dsh` 范围为 `>=0.2.1-rc.5 <0.4.0-0`；`@deepseek-ai/dsh-tools` peer 使用同一范围。已移除 DSH 0.3.0 删除的 `@deepseek-ai/dsh-client-ui-settings-plugins` 客户端依赖。0.3.0 的 Conversation View focus 是带 `kind` 的 `ConversationFocus`；旧切换调用被忽略时，Memory 视图通过会话视图标签条返回 Chat。
+`engines.dsh` 范围为 `>=0.2.1-rc.5 <0.5.0-0`；`@deepseek-ai/dsh-tools` peer 使用同一范围。DSH 0.4 把 `MessageSourceMap` 等 LLM 映射表条目合并到 `@deepseek-ai/dsh-llm/types`，插件已在该入口声明 `agentos-context` 来源。0.3.0 的 Conversation View focus 是带 `kind` 的 `ConversationFocus`；旧切换调用被忽略时，Memory 视图通过会话视图标签条返回 Chat。客户端仍按旧名注入关联服务 `remote.credentials`（DSH 0.4 会静默规范化为 `remote:credentials`），以保留 0.2/0.3 兼容。DSH 0.4.0-rc.1 要求 Node `^24.22.3 || >=26.13.1`；本地实测用 Node v24.24.0。
 
 ## 默认配置
 

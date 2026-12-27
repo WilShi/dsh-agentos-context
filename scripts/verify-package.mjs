@@ -21,8 +21,8 @@ const isFile = async (rel) => {
 const EXPECTED_NAME = '@wilshi/dsh-agentos-context';
 const REQUIRED_HOST_PEERS = {
   '@deepseek-ai/cordis': '^4.0.5',
-  // The published plugin supports both DSH 0.2 and 0.3 host tool APIs.
-  '@deepseek-ai/dsh-tools': '>=0.2.1-rc.5 <0.4.0-0',
+  // The published plugin supports the DSH 0.2–0.4 host tool APIs.
+  '@deepseek-ai/dsh-tools': '>=0.2.1-rc.5 <0.5.0-0',
   '@deepseek-ai/schemastery': '^3.18.5',
 };
 const OPTIONAL_PEERS = ['@melandlabs/opencontext'];
